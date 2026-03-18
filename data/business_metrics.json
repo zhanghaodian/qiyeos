@@ -1,0 +1,173 @@
+{
+  "period": "2024-06-18 至 2024-06-24",
+  "company": "XX商城",
+
+  "customer_service": {
+    "total_tickets": 4567,
+    "refund_delay_tickets": 1287,
+    "refund_delay_percentage": 28.2,
+    "avg_first_response_time_minutes": 8.5,
+    "avg_resolution_time_hours": 36.2,
+    "repeat_contact_rate": 23.4,
+    "escalation_rate": 12.8,
+    "csat_score": 3.2,
+    "csat_previous_week": 4.1,
+    "channel_breakdown": {
+      "APP在线客服": {"tickets": 1872, "percentage": 41.0},
+      "电话客服": {"tickets": 1325, "percentage": 29.0},
+      "微信小程序": {"tickets": 912, "percentage": 20.0},
+      "邮件": {"tickets": 458, "percentage": 10.0}
+    },
+    "emotion_distribution": {
+      "very_angry": {"count": 289, "percentage": 22.5},
+      "angry": {"count": 412, "percentage": 32.0},
+      "frustrated": {"count": 298, "percentage": 23.2},
+      "anxious": {"count": 187, "percentage": 14.5},
+      "neutral": {"count": 78, "percentage": 6.1},
+      "positive": {"count": 23, "percentage": 1.7}
+    },
+    "top_issues": [
+      {"issue": "退款到账延迟", "count": 1287, "percentage": 28.2},
+      {"issue": "退款金额争议", "count": 456, "percentage": 10.0},
+      {"issue": "物流问题", "count": 389, "percentage": 8.5},
+      {"issue": "商品质量", "count": 345, "percentage": 7.6},
+      {"issue": "促销规则咨询", "count": 312, "percentage": 6.8}
+    ],
+    "outsource_agents": {
+      "total": 45,
+      "with_full_permission": 12,
+      "limited_permission": 33,
+      "note": "外包坐席无法查询物流签收凭证，需转内部坐席处理，平均增加15分钟处理时长"
+    }
+  },
+
+  "financial": {
+    "pending_refund_pool": 21470000.00,
+    "pending_refund_pool_previous_week": 15230000.00,
+    "pending_refund_pool_yoy_change": 41.0,
+    "daily_batch_schedule": ["10:00", "16:00"],
+    "batch_capacity_per_run": 500,
+    "current_queue_depth": 347,
+    "avg_queue_wait_hours": 14.6,
+    "manual_reconciliation_rate": 91.0,
+    "auto_reconciliation_rate": 9.0,
+    "payment_channel_status": [
+      {
+        "channel": "支付宝",
+        "realtime_callback": true,
+        "avg_processing_hours": 4.2,
+        "success_rate": 98.5,
+        "issue": "部分订单回调丢失，约2.3%"
+      },
+      {
+        "channel": "微信支付",
+        "realtime_callback": false,
+        "avg_processing_hours": 18.7,
+        "success_rate": 97.8,
+        "issue": "不提供实时到账回执，依赖T+1人工对账"
+      },
+      {
+        "channel": "银联银行卡",
+        "realtime_callback": false,
+        "avg_processing_hours": 48.5,
+        "success_rate": 99.1,
+        "issue": "各银行处理速度差异大（1-15个工作日）"
+      },
+      {
+        "channel": "信用卡",
+        "realtime_callback": false,
+        "avg_processing_hours": 168.0,
+        "success_rate": 99.5,
+        "issue": "信用卡退款周期长，非平台可控"
+      }
+    ]
+  },
+
+  "refund_pipeline": {
+    "stages": {
+      "S1_apply": {"name": "客户申请退款", "avg_hours": 0},
+      "S2_review": {
+        "name": "退款审核",
+        "avg_hours": 8.3,
+        "sla_hours": 2,
+        "breach_rate": 24.6,
+        "auto_pass_rate": 71.3,
+        "manual_review_rate": 28.7,
+        "manual_review_reasons": [
+          {"reason": "促销规则复杂（满赠不退赠品等新规）", "percentage": 42.0},
+          {"reason": "金额超2000元高额审核", "percentage": 28.0},
+          {"reason": "风控引擎无匹配规则", "percentage": 18.0},
+          {"reason": "重复退款检测", "percentage": 12.0}
+        ],
+        "manual_review_rate_change_mom": 17.2,
+        "new_rules_delay_days": 4.3
+      },
+      "S3_payment": {
+        "name": "财务打款",
+        "avg_hours": 14.6,
+        "sla_hours": 0.25,
+        "breach_rate": 38.7,
+        "bottleneck": "固定双批打款（10:00/16:00），非实时处理",
+        "queue_overflow_threshold": 500,
+        "current_queue": 347
+      },
+      "S4_bank": {
+        "name": "银行/支付通道处理",
+        "avg_hours": 22.1,
+        "sla_hours": 24,
+        "breach_rate": 15.3
+      },
+      "S5_confirm": {
+        "name": "到账确认",
+        "avg_hours": 18.7,
+        "sla_hours": 1,
+        "breach_rate": 25.9,
+        "issue": "62%支付通道不提供实时到账回执",
+        "false_pending_rate": 25.9,
+        "note": "25.9%订单银行已成功打款但系统未自动更新状态"
+      }
+    },
+    "total_avg_hours": 63.7,
+    "total_sla_hours": 72,
+    "overall_sla_breach_rate": 31.2
+  },
+
+  "app_metrics": {
+    "app_store_rating": 3.8,
+    "app_store_rating_previous": 4.2,
+    "recent_1star_reviews": 234,
+    "recent_1star_refund_related": 178,
+    "refund_tracking_page_visits_daily": 45600,
+    "refund_tracking_page_bounce_rate": 67.8,
+    "refund_status_refresh_avg_per_user": 4.2,
+    "push_notification_delivery_rate": 72.3,
+    "sms_notification_delivery_rate": 89.5,
+    "app_closure_rate_after_refund_check": 62.3,
+    "note": "APP渠道闭环率仅62.3%，用户频繁刷新退款状态页"
+  },
+
+  "risk_assessment": {
+    "regulatory_risk": {
+      "level": "high",
+      "detail": "《电子商务法》第55条要求按承诺时间退款，当前31.2%超时",
+      "blackcat_complaints": 47,
+      "12315_complaints": 8,
+      "potential_fine_range": "5万-50万元"
+    },
+    "reputation_risk": {
+      "level": "critical",
+      "negative_posts_count": 156,
+      "kol_negative_posts": 5,
+      "total_exposure": 2340000,
+      "brand_sentiment_score": -0.42,
+      "brand_sentiment_previous": 0.15
+    },
+    "financial_risk": {
+      "level": "medium",
+      "trapped_capital": 21470000.00,
+      "daily_interest_loss": 3520.00,
+      "customer_compensation_claims": 12,
+      "total_claimed_amount": 15600.00
+    }
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "summary": {
+    "period": "2024-06-18 至 2024-06-24",
+    "total_orders": 12847,
+    "total_revenue": 8923456.78,
+    "total_refund_orders": 1287,
+    "total_refund_amount": 1045678.90,
+    "refund_rate": 10.02,
+    "avg_order_value": 694.63
+  },
+  "daily_stats": [
+    {
+      "date": "2024-06-18",
+      "orders": 2456,
+      "revenue": 1834521.00,
+      "refund_orders": 187,
+      "refund_amount": 152340.00,
+      "new_customers": 412,
+      "returning_customers": 2044,
+      "avg_order_value": 747.00,
+      "conversion_rate": 3.8,
+      "note": "618大促尾声，订单量维持高位"
+    },
+    {
+      "date": "2024-06-19",
+      "orders": 2134,
+      "revenue": 1523678.00,
+      "refund_orders": 234,
+      "refund_amount": 189456.00,
+      "new_customers": 356,
+      "returning_customers": 1778,
+      "avg_order_value": 714.00,
+      "conversion_rate": 3.5,
+      "note": "退货高峰开始，退款率上升至11%"
+    },
+    {
+      "date": "2024-06-20",
+      "orders": 1987,
+      "revenue": 1356789.00,
+      "refund_orders": 267,
+      "refund_amount": 218934.00,
+      "new_customers": 298,
+      "returning_customers": 1689,
+      "avg_order_value": 683.00,
+      "conversion_rate": 3.2,
+      "note": "退款量达峰值，日退款笔数890笔（含历史积压）"
+    },
+    {
+      "date": "2024-06-21",
+      "orders": 1756,
+      "revenue": 1189234.00,
+      "refund_orders": 213,
+      "refund_amount": 167823.00,
+      "new_customers": 267,
+      "returning_customers": 1489,
+      "avg_order_value": 677.00,
+      "conversion_rate": 3.1,
+      "note": "订单量回归正常水平"
+    },
+    {
+      "date": "2024-06-22",
+      "orders": 1623,
+      "revenue": 1098456.00,
+      "refund_orders": 178,
+      "refund_amount": 139876.00,
+      "new_customers": 234,
+      "returning_customers": 1389,
+      "avg_order_value": 677.00,
+      "conversion_rate": 3.0,
+      "note": "周末订单量略降"
+    },
+    {
+      "date": "2024-06-23",
+      "orders": 1534,
+      "revenue": 1023456.00,
+      "refund_orders": 134,
+      "refund_amount": 108234.00,
+      "new_customers": 212,
+      "returning_customers": 1322,
+      "avg_order_value": 667.00,
+      "conversion_rate": 2.9,
+      "note": "周末低谷"
+    },
+    {
+      "date": "2024-06-24",
+      "orders": 1357,
+      "revenue": 897322.78,
+      "refund_orders": 74,
+      "refund_amount": 69015.90,
+      "new_customers": 189,
+      "returning_customers": 1168,
+      "avg_order_value": 661.00,
+      "conversion_rate": 2.8,
+      "note": "截至15:00数据，退款量趋缓"
+    }
+  ],
+  "category_breakdown": [
+    {"category": "数码电子", "orders": 3245, "revenue": 3567890.00, "refund_rate": 8.5, "avg_price": 1099.00},
+    {"category": "服装鞋帽", "orders": 4123, "revenue": 2345678.00, "refund_rate": 14.2, "avg_price": 569.00},
+    {"category": "家居日用", "orders": 2567, "revenue": 1234567.00, "refund_rate": 6.3, "avg_price": 481.00},
+    {"category": "美妆护肤", "orders": 1890, "revenue": 987654.00, "refund_rate": 9.8, "avg_price": 523.00},
+    {"category": "食品生鲜", "orders": 1022, "revenue": 787667.78, "refund_rate": 4.1, "avg_price": 771.00}
+  ],
+  "payment_method_stats": [
+    {"method": "alipay", "name": "支付宝", "order_count": 5139, "percentage": 40.0, "avg_refund_hours": 26.5},
+    {"method": "wechat", "name": "微信支付", "order_count": 4498, "percentage": 35.0, "avg_refund_hours": 38.2},
+    {"method": "bank_card", "name": "银行卡", "order_count": 2569, "percentage": 20.0, "avg_refund_hours": 72.8},
+    {"method": "credit_card", "name": "信用卡", "order_count": 641, "percentage": 5.0, "avg_refund_hours": 168.0}
+  ],
+  "top_refund_reasons": [
+    {"reason": "七天无理由", "count": 489, "percentage": 38.0},
+    {"reason": "商品质量问题", "count": 321, "percentage": 24.9},
+    {"reason": "商品与描述不符", "count": 206, "percentage": 16.0},
+    {"reason": "促销规则争议", "count": 142, "percentage": 11.0},
+    {"reason": "物流损坏", "count": 78, "percentage": 6.1},
+    {"reason": "其他", "count": 51, "percentage": 4.0}
+  ],
+  "refund_pipeline_stats": {
+    "total_pending_review": 234,
+    "total_in_payment_queue": 156,
+    "total_awaiting_bank": 312,
+    "total_awaiting_confirmation": 198,
+    "avg_S1_to_S2_hours": 8.3,
+    "avg_S2_to_S3_hours": 14.6,
+    "avg_S3_to_S4_hours": 22.1,
+    "avg_S4_to_S5_hours": 18.7,
+    "total_avg_hours": 63.7,
+    "sla_target_hours": 72,
+    "sla_breach_rate": 31.2,
+    "pending_refund_amount": 2147000.00,
+    "note": "在途资金池2147万元，同比增长41%"
+  }
+}

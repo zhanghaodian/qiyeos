@@ -1,0 +1,374 @@
+[
+  {
+    "refund_id": "RF-20240611-0034",
+    "order_id": "ORD-20240608-0203",
+    "customer_id": "C10891",
+    "refund_amount": 1280.00,
+    "payment_method": "alipay",
+    "refund_reason": "商品质量问题",
+    "stages": {
+      "S1_applied": "2024-06-11T10:00:00",
+      "S2_reviewed": "2024-06-13T14:30:00",
+      "S3_payment_initiated": null,
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "涉及促销规则，需人工复核，耗时52.5小时",
+      "S2_to_S3": "财务批量打款队列积压，等待中"
+    },
+    "current_stage": "S2_reviewed",
+    "is_overdue": true,
+    "overdue_hours": 168,
+    "status": "processing"
+  },
+  {
+    "refund_id": "RF-20240613-0078",
+    "order_id": "ORD-20240610-0156",
+    "customer_id": "C10567",
+    "refund_amount": 299.00,
+    "payment_method": "bank_card",
+    "bank_name": "招商银行",
+    "refund_reason": "七天无理由",
+    "stages": {
+      "S1_applied": "2024-06-13T09:00:00",
+      "S2_reviewed": "2024-06-13T09:15:00",
+      "S3_payment_initiated": "2024-06-13T16:00:00",
+      "S4_bank_processed": "2024-06-14T10:00:00",
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过，耗时15分钟",
+      "S2_to_S3": "等待16:00批量打款，耗时6.75小时",
+      "S3_to_S4": "银行次日处理，耗时18小时",
+      "S4_to_S5": "银行已打款成功，但系统未收到到账回执，状态未更新"
+    },
+    "current_stage": "S4_bank_processed",
+    "is_overdue": true,
+    "overdue_hours": 120,
+    "status": "processing",
+    "actual_bank_status": "已到账（银行侧确认）"
+  },
+  {
+    "refund_id": "RF-20240614-0055",
+    "order_id": "ORD-20240614-0289",
+    "customer_id": "C11245",
+    "refund_amount": 459.00,
+    "payment_method": "wechat",
+    "refund_reason": "促销退货-满赠不退赠品",
+    "stages": {
+      "S1_applied": "2024-06-14T08:30:00",
+      "S2_reviewed": null,
+      "S3_payment_initiated": null,
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "触发新促销规则「满赠不退赠品」，风控引擎无对应规则，转人工复核，积压中"
+    },
+    "current_stage": "S1_applied",
+    "is_overdue": true,
+    "overdue_hours": 120,
+    "status": "pending_review",
+    "review_queue_position": 47
+  },
+  {
+    "refund_id": "RF-20240614-0071",
+    "order_id": "ORD-20240611-0834",
+    "customer_id": "C12034",
+    "refund_amount": 899.00,
+    "payment_method": "alipay",
+    "refund_reason": "商品与描述不符",
+    "stages": {
+      "S1_applied": "2024-06-14T11:00:00",
+      "S2_reviewed": "2024-06-14T11:20:00",
+      "S3_payment_initiated": "2024-06-15T10:00:00",
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过，耗时20分钟",
+      "S2_to_S3": "等待次日10:00批量打款，耗时22.67小时",
+      "S3_to_S4": "支付宝通道未返回处理结果，疑似通道异常"
+    },
+    "current_stage": "S3_payment_initiated",
+    "is_overdue": true,
+    "overdue_hours": 168,
+    "status": "processing"
+  },
+  {
+    "refund_id": "RF-20240614-0089",
+    "order_id": "ORD-20240610-1567",
+    "customer_id": "C12990",
+    "refund_amount": 2680.00,
+    "payment_method": "bank_card",
+    "bank_name": "工商银行",
+    "refund_reason": "商品质量问题",
+    "stages": {
+      "S1_applied": "2024-06-14T09:00:00",
+      "S2_reviewed": "2024-06-16T15:00:00",
+      "S3_payment_initiated": null,
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "金额超2000元，触发高额审核规则，人工复核耗时54小时",
+      "S2_to_S3": "财务打款队列积压，当前排队位置：第89位"
+    },
+    "current_stage": "S2_reviewed",
+    "is_overdue": true,
+    "overdue_hours": 240,
+    "status": "processing"
+  },
+  {
+    "refund_id": "RF-20240615-0042",
+    "order_id": "ORD-20240612-0087",
+    "customer_id": "C10234",
+    "refund_amount": 568.00,
+    "payment_method": "wechat",
+    "refund_reason": "七天无理由",
+    "stages": {
+      "S1_applied": "2024-06-15T14:00:00",
+      "S2_reviewed": "2024-06-15T14:12:00",
+      "S3_payment_initiated": "2024-06-16T10:00:00",
+      "S4_bank_processed": "2024-06-17T09:30:00",
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过",
+      "S2_to_S3": "等待次日10:00批量打款，耗时19.8小时",
+      "S3_to_S4": "微信支付次日处理",
+      "S4_to_S5": "微信通道未提供实时到账回执，依赖T+1人工对账"
+    },
+    "current_stage": "S4_bank_processed",
+    "is_overdue": true,
+    "overdue_hours": 96,
+    "status": "processing",
+    "actual_bank_status": "微信侧已退款成功，待系统对账确认"
+  },
+  {
+    "refund_id": "RF-20240615-0063",
+    "order_id": "ORD-20240613-0521",
+    "customer_id": "C11678",
+    "refund_amount": 749.00,
+    "payment_method": "wechat",
+    "refund_reason": "商品质量问题",
+    "stages": {
+      "S1_applied": "2024-06-15T16:00:00",
+      "S2_reviewed": "2024-06-15T16:10:00",
+      "S3_payment_initiated": "2024-06-16T16:00:00",
+      "S4_bank_processed": "2024-06-17T14:00:00",
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过",
+      "S2_to_S3": "等待次日16:00批量打款",
+      "S3_to_S4": "微信支付处理",
+      "S4_to_S5": "微信通道未推送到账信号，系统显示处理中"
+    },
+    "current_stage": "S4_bank_processed",
+    "is_overdue": true,
+    "overdue_hours": 72,
+    "status": "processing",
+    "actual_bank_status": "微信侧已退款成功"
+  },
+  {
+    "refund_id": "RF-20240616-0098",
+    "order_id": "ORD-20240613-1045",
+    "customer_id": "C12278",
+    "refund_amount": 356.00,
+    "payment_method": "alipay",
+    "refund_reason": "促销退货-满赠退款计算争议",
+    "stages": {
+      "S1_applied": "2024-06-16T10:00:00",
+      "S2_reviewed": null,
+      "S3_payment_initiated": null,
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "满赠活动退款规则争议，需人工复核退款金额计算逻辑"
+    },
+    "current_stage": "S1_applied",
+    "is_overdue": true,
+    "overdue_hours": 144,
+    "status": "pending_review",
+    "review_queue_position": 62
+  },
+  {
+    "refund_id": "RF-20240617-0045",
+    "order_id": "ORD-20240612-1123",
+    "customer_id": "C12390",
+    "refund_amount": 1599.00,
+    "payment_method": "bank_card",
+    "bank_name": "建设银行信用卡",
+    "refund_reason": "七天无理由",
+    "stages": {
+      "S1_applied": "2024-06-17T09:00:00",
+      "S2_reviewed": "2024-06-17T09:08:00",
+      "S3_payment_initiated": "2024-06-17T16:00:00",
+      "S4_bank_processed": "2024-06-18T11:00:00",
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过",
+      "S2_to_S3": "等待当日16:00批量打款",
+      "S3_to_S4": "银行次日处理",
+      "S4_to_S5": "信用卡退款银行侧处理周期长（3-15个工作日），非平台可控"
+    },
+    "current_stage": "S4_bank_processed",
+    "is_overdue": false,
+    "overdue_hours": 0,
+    "status": "processing",
+    "actual_bank_status": "银行处理中（信用卡退款周期较长）"
+  },
+  {
+    "refund_id": "RF-20240617-0067",
+    "order_id": "ORD-20240614-1634",
+    "customer_id": "C13012",
+    "refund_amount": 399.00,
+    "actual_refund_amount": 369.00,
+    "payment_method": "alipay",
+    "refund_reason": "七天无理由",
+    "stages": {
+      "S1_applied": "2024-06-17T14:00:00",
+      "S2_reviewed": "2024-06-17T14:10:00",
+      "S3_payment_initiated": "2024-06-18T10:00:00",
+      "S4_bank_processed": "2024-06-18T15:00:00",
+      "S5_customer_received": "2024-06-19T09:00:00"
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过",
+      "S2_to_S3": "等待次日批量打款",
+      "S3_to_S4": "支付宝当日处理",
+      "S4_to_S5": "到账成功",
+      "amount_note": "实付399元含满200减30优惠券分摊，退款按实付369元退还"
+    },
+    "current_stage": "S5_customer_received",
+    "is_overdue": false,
+    "overdue_hours": 0,
+    "status": "completed"
+  },
+  {
+    "refund_id": "RF-20240617-0082",
+    "order_id": "ORD-20240615-0967",
+    "customer_id": "C12156",
+    "refund_amount": 189.00,
+    "payment_method": "bank_card",
+    "bank_name": "农业银行",
+    "refund_reason": "不想要了",
+    "stages": {
+      "S1_applied": "2024-06-17T16:00:00",
+      "S2_reviewed": "2024-06-17T16:05:00",
+      "S3_payment_initiated": "2024-06-18T10:00:00",
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过",
+      "S2_to_S3": "等待次日10:00批量打款",
+      "S3_to_S4": "农行通道处理中，未返回状态"
+    },
+    "current_stage": "S3_payment_initiated",
+    "is_overdue": true,
+    "overdue_hours": 96,
+    "status": "processing"
+  },
+  {
+    "refund_id": "RF-20240617-0091",
+    "order_id": "ORD-20240614-0312",
+    "customer_id": "C11023",
+    "refund_amount": 200.00,
+    "actual_refund_amount": 170.00,
+    "payment_method": "wechat",
+    "refund_reason": "促销退货-满减券退款争议",
+    "stages": {
+      "S1_applied": "2024-06-17T09:30:00",
+      "S2_reviewed": null,
+      "S3_payment_initiated": null,
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "满减券退款规则争议：客户认为应退全额200元，系统按实付170元退。需人工复核"
+    },
+    "current_stage": "S1_applied",
+    "is_overdue": true,
+    "overdue_hours": 48,
+    "status": "pending_review",
+    "review_queue_position": 35
+  },
+  {
+    "refund_id": "RF-20240618-0112",
+    "order_id": "ORD-20240616-1256",
+    "customer_id": "C12634",
+    "refund_amount": 589.00,
+    "actual_refund_amount": 559.00,
+    "payment_method": "alipay",
+    "refund_reason": "商品质量问题",
+    "stages": {
+      "S1_applied": "2024-06-18T11:00:00",
+      "S2_reviewed": "2024-06-18T11:15:00",
+      "S3_payment_initiated": "2024-06-19T10:00:00",
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过",
+      "S2_to_S3": "等待次日批量打款",
+      "S3_to_S4": "支付宝通道未返回结果",
+      "amount_note": "差额30元为运费，运费险由保险公司单独赔付"
+    },
+    "current_stage": "S3_payment_initiated",
+    "is_overdue": true,
+    "overdue_hours": 72,
+    "status": "processing"
+  },
+  {
+    "refund_id": "RF-20240618-0156",
+    "order_id": "ORD-20240615-1490",
+    "customer_id": "C12878",
+    "refund_amount": 328.00,
+    "payment_method": "wechat",
+    "refund_reason": "七天无理由",
+    "stages": {
+      "S1_applied": "2024-06-18T15:00:00",
+      "S2_reviewed": "2024-06-18T15:08:00",
+      "S3_payment_initiated": "2024-06-19T16:00:00",
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "自动审核通过",
+      "S2_to_S3": "等待次日16:00批量打款，耗时25小时",
+      "S3_to_S4": "微信通道处理中"
+    },
+    "current_stage": "S3_payment_initiated",
+    "is_overdue": true,
+    "overdue_hours": 120,
+    "status": "processing"
+  },
+  {
+    "refund_id": "RF-20240620-0134",
+    "order_id": "ORD-20240618-1378",
+    "customer_id": "C12756",
+    "refund_amount": 2345.00,
+    "payment_method": "alipay",
+    "refund_reason": "商品质量问题-批量退货",
+    "stages": {
+      "S1_applied": "2024-06-20T08:00:00",
+      "S2_reviewed": null,
+      "S3_payment_initiated": null,
+      "S4_bank_processed": null,
+      "S5_customer_received": null
+    },
+    "stage_notes": {
+      "S1_to_S2": "618大促期间退款量激增（日均退款量从320笔涨至890笔），审核队列严重积压"
+    },
+    "current_stage": "S1_applied",
+    "is_overdue": true,
+    "overdue_hours": 72,
+    "status": "pending_review",
+    "review_queue_position": 156
+  }
+]
