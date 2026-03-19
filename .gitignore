@@ -2,4 +2,15 @@
 *.db
 __pycache__/
 *.pyc
+*.pyo
 .DS_Store
+
+# 知识库用户数据（不入库）
+data/documents/
+data/parent_chunks.json
+data/kb_conversations.json
+
+# 虚拟环境
+venv/
+.venv/
+env/

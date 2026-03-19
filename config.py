@@ -27,6 +27,23 @@ class Config:
     # Database
     DB_PATH: str = os.getenv("DB_PATH", str(Path(__file__).parent / "qiyeos.db"))
 
+    # Milvus
+    MILVUS_HOST: str = os.getenv("MILVUS_HOST", "127.0.0.1")
+    MILVUS_PORT: str = os.getenv("MILVUS_PORT", "19530")
+    MILVUS_COLLECTION: str = os.getenv("MILVUS_COLLECTION", "embeddings_collection")
+    EMBEDDING_DIM: int = int(os.getenv("EMBEDDING_DIM", "1024"))
+
+    # Reranking (optional)
+    RERANK_MODEL: str = os.getenv("RERANK_MODEL", "")
+    RERANK_BINDING_HOST: str = os.getenv("RERANK_BINDING_HOST", "")
+    RERANK_API_KEY: str = os.getenv("RERANK_API_KEY", "")
+
+    # RAG tuning
+    AUTO_MERGE_ENABLED: bool = os.getenv("AUTO_MERGE_ENABLED", "true").lower() != "false"
+    AUTO_MERGE_THRESHOLD: int = int(os.getenv("AUTO_MERGE_THRESHOLD", "2"))
+    LEAF_RETRIEVE_LEVEL: int = int(os.getenv("LEAF_RETRIEVE_LEVEL", "3"))
+    GRADE_MODEL: str = os.getenv("GRADE_MODEL", "")
+
     # Rate limits
     RATE_LIMIT_PER_MINUTE: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
 

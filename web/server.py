@@ -33,12 +33,15 @@ from agents.customer_service import CustomerServiceAgent
 from agents.sales import SalesAgent
 from agents.analyst import AnalystAgent
 from agents.sentiment import SentimentAgent
+from agents.knowledge import KnowledgeAgent
 
 from web.routes import router as api_router, inject
+from web.kb_routes import kb_router, inject_kb
 
 from skills import (
     SkillRegistry, WeatherSkill,
     AmapRouteSkill, AmapPOISkill, WebSearchSkill, DateTimeSkill,
+    KnowledgeSearchSkill,
 )
 from core.agent.base import BaseAgent
 from core.memory.retriever import HybridRetriever
@@ -54,6 +57,7 @@ def _build_skills() -> SkillRegistry:
     sr.register(AmapPOISkill())
     sr.register(WebSearchSkill())
     sr.register(DateTimeSkill())
+    sr.register(KnowledgeSearchSkill())
     return sr
 
 
@@ -97,6 +101,7 @@ def build_system():
         (SalesAgent, "sales-001", "AI销售", "sales"),
         (AnalystAgent, "analyst-001", "AI分析师", "analyst"),
         (SentimentAgent, "sentiment-001", "AI舆情", "customer_service"),
+        (KnowledgeAgent, "kb-001", "知识库助手", "worker"),
     ]:
         agent = cls(agent_id=aid, name=name, role_name=role, **common)
         registry.register(agent)
@@ -110,11 +115,53 @@ def build_system():
     return llm, store, collective, permissions, policy, bus, registry, master, retriever
 
 
+def _build_knowledge_system():
+    """初始化知识库子系统（Milvus + RAG），失败时降级。"""
+    try:
+        from pathlib import Path
+        from knowledge.embedding import EmbeddingService
+        from knowledge.milvus_client import MilvusManager
+        from knowledge.milvus_writer import MilvusWriter
+        from knowledge.document_loader import DocumentLoader
+        from knowledge.parent_chunk_store import ParentChunkStore
+        from knowledge.agent import ConversationStorage
+        from knowledge.rag_utils import init_rag_services
+
+        embedding_service = EmbeddingService()
+        milvus_manager = MilvusManager()
+        milvus_writer = MilvusWriter(embedding_service=embedding_service, milvus_manager=milvus_manager)
+        loader = DocumentLoader()
+        parent_chunk_store = ParentChunkStore()
+        storage = ConversationStorage()
+        upload_dir = Path(PROJECT_ROOT) / "data" / "documents"
+
+        # 注入共享服务实例到 rag_utils
+        init_rag_services(
+            embedding_service=embedding_service,
+            milvus_manager=milvus_manager,
+            parent_chunk_store=parent_chunk_store,
+        )
+
+        inject_kb(
+            storage=storage,
+            loader=loader,
+            parent_chunk_store=parent_chunk_store,
+            milvus_manager=milvus_manager,
+            milvus_writer=milvus_writer,
+            upload_dir=upload_dir,
+        )
+        print("[INFO] 知识库子系统初始化成功（Milvus + RAG）")
+    except Exception as e:
+        print(f"[WARN] 知识库子系统初始化失败（Milvus 未连接？）: {e}")
+        print("[WARN] 知识库功能将不可用，其他功能不受影响")
+
+
 # ── App Factory ──
 
 def create_app() -> FastAPI:
     llm, store, collective, permissions, policy, bus, registry, master, retriever = build_system()
     inject(registry, llm, store, collective, bus, master, permissions, policy)
+    _build_knowledge_system()
 
     app = FastAPI(title="QiyeOS", docs_url="/api/docs")
 
@@ -131,6 +178,7 @@ def create_app() -> FastAPI:
     static_dir = os.path.join(PROJECT_ROOT, "static")
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
     app.include_router(api_router)
+    app.include_router(kb_router)
 
     @app.get("/")
     async def index():

@@ -776,11 +776,456 @@ const DashboardPage = {
   },
 };
 
+/* ── KnowledgePage ── */
+const KnowledgePage = {
+  template: `
+    <div class="kb-page">
+      <div class="kb-header">
+        <div class="kb-header-left">
+          <h2><span class="icon">📚</span> 知识库问答</h2>
+          <p class="kb-desc">基于企业文档的智能检索与问答系统</p>
+        </div>
+        <div class="kb-tabs">
+          <button :class="['kb-tab', {active: activeTab==='chat'}]" @click="activeTab='chat'">💬 对话</button>
+          <button :class="['kb-tab', {active: activeTab==='docs'}]" @click="switchToTab('docs')">📄 文档管理</button>
+          <button :class="['kb-tab', {active: activeTab==='sessions'}]" @click="switchToTab('sessions')">🕑 会话记录</button>
+        </div>
+      </div>
+
+      <!-- ── 对话 Tab ── -->
+      <div v-show="activeTab==='chat'" class="kb-chat-area">
+        <div class="kb-messages" ref="kbMessages">
+          <div v-if="messages.length===0" class="kb-welcome">
+            <div class="kb-welcome-icon">📚</div>
+            <h3>知识库智能助手</h3>
+            <p>请先在「文档管理」上传企业文档，然后向我提问</p>
+          </div>
+          <div v-for="(msg, idx) in messages" :key="idx" :class="['kb-msg', msg.isUser ? 'kb-msg-user' : 'kb-msg-bot']">
+            <!-- 思考动画 -->
+            <div v-if="!msg.isUser && msg.isThinking && !msg.text" class="kb-msg-bubble kb-thinking-bubble">
+              <div class="kb-thinking-header">
+                <div class="kb-thinking-dots">
+                  <span class="kb-tdot"></span><span class="kb-tdot"></span><span class="kb-tdot"></span>
+                </div>
+                <span class="kb-thinking-text">
+                  {{ (msg.ragSteps && msg.ragSteps.length) ? msg.ragSteps[msg.ragSteps.length-1].label : '正在检索知识库...' }}
+                </span>
+              </div>
+              <div v-if="msg.ragSteps && msg.ragSteps.length" class="kb-trace-lines">
+                <div v-for="(step, si) in msg.ragSteps" :key="si" class="kb-trace-line">
+                  <span class="kb-trace-icon">{{ step.icon || '▶' }}</span>
+                  <span class="kb-trace-label">{{ step.label }}</span>
+                  <span v-if="step.detail" class="kb-trace-detail">{{ step.detail }}</span>
+                </div>
+              </div>
+            </div>
+            <!-- 正常消息 -->
+            <div v-else class="kb-msg-bubble" v-html="msg.isUser ? escapeHtml(msg.text) : parseMarkdown(msg.text)"></div>
+            <!-- RAG 检索过程折叠 -->
+            <div v-if="!msg.isUser && msg.ragTrace" class="kb-rag-trace">
+              <details>
+                <summary>检索过程详情</summary>
+                <div class="kb-trace-content">
+                  <div v-if="msg.ragTrace.retrieval_stage" class="kb-trace-row">检索阶段：{{ msg.ragTrace.retrieval_stage }}</div>
+                  <div v-if="msg.ragTrace.retrieval_mode" class="kb-trace-row">检索模式：{{ msg.ragTrace.retrieval_mode }}</div>
+                  <div v-if="msg.ragTrace.grade_score" class="kb-trace-row">相关性评分：{{ msg.ragTrace.grade_score }}</div>
+                  <div v-if="msg.ragTrace.rewrite_strategy" class="kb-trace-row">重写策略：{{ msg.ragTrace.rewrite_strategy }}</div>
+                  <div v-if="msg.ragTrace.step_back_question" class="kb-trace-row">退步问题：{{ msg.ragTrace.step_back_question }}</div>
+                  <div v-if="msg.ragTrace.candidate_k" class="kb-trace-row">候选召回数：{{ msg.ragTrace.candidate_k }}</div>
+                  <div v-if="msg.ragTrace.auto_merge_applied !== null && msg.ragTrace.auto_merge_applied !== undefined" class="kb-trace-row">
+                    Auto-merging：{{ msg.ragTrace.auto_merge_applied ? '已应用' : '未应用' }}
+                  </div>
+                  <div v-if="msg.ragTrace.rerank_enabled !== null && msg.ragTrace.rerank_enabled !== undefined" class="kb-trace-row">
+                    Rerank：{{ msg.ragTrace.rerank_enabled ? (msg.ragTrace.rerank_applied ? '已执行' : '已配置未执行') : '未配置' }}
+                  </div>
+                  <!-- 检索结果 -->
+                  <div v-if="msg.ragTrace.retrieved_chunks && msg.ragTrace.retrieved_chunks.length" class="kb-sources">
+                    <div class="kb-sources-title">检索到的文档片段</div>
+                    <div v-for="(chunk, ci) in msg.ragTrace.retrieved_chunks" :key="ci" class="kb-source-item">
+                      <div class="kb-source-file">{{ chunk.filename }}<span v-if="chunk.page_number"> · 第{{ chunk.page_number }}页</span></div>
+                      <div v-if="chunk.text" class="kb-source-text">{{ chunk.text }}</div>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <div class="kb-input-area">
+          <div class="kb-input-row">
+            <textarea
+              v-model="userInput"
+              @keydown="handleKeyDown"
+              @compositionstart="isComposing=true"
+              @compositionend="isComposing=false"
+              @input="autoResize"
+              ref="kbTextarea"
+              placeholder="向知识库提问... (Enter 发送，Shift+Enter 换行)"
+              rows="1"
+            ></textarea>
+            <button v-if="isLoading" @click="handleStop" class="kb-btn-stop" title="停止">■</button>
+            <button v-else @click="handleSend" class="kb-btn-send" :disabled="!userInput.trim()" title="发送">▶</button>
+          </div>
+          <div class="kb-input-hint">
+            <span>会话: {{ sessionId.slice(0,20) }}...</span>
+            <button class="kb-btn-new" @click="newSession">+ 新会话</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── 文档管理 Tab ── -->
+      <div v-show="activeTab==='docs'" class="kb-docs-area">
+        <div class="kb-section">
+          <h3>上传文档</h3>
+          <div class="kb-upload-zone">
+            <input type="file" ref="fileInput" @change="handleFileSelect" accept=".pdf,.doc,.docx" style="display:none">
+            <button class="kb-btn-upload" @click="$refs.fileInput.click()">选择 PDF / Word 文件</button>
+            <div v-if="selectedFile" class="kb-selected-file">
+              <span>{{ selectedFile.name }}</span>
+              <button class="kb-btn-primary" @click="uploadFile" :disabled="isUploading">
+                {{ isUploading ? '上传中...' : '开始上传' }}
+              </button>
+            </div>
+            <div v-if="uploadMsg" :class="['kb-upload-msg', uploadErr ? 'kb-upload-err' : '']">{{ uploadMsg }}</div>
+          </div>
+        </div>
+
+        <div class="kb-section">
+          <div class="kb-section-head">
+            <h3>已上传文档</h3>
+            <button class="kb-btn-secondary" @click="loadDocuments">刷新</button>
+          </div>
+          <div v-if="docsLoading" class="kb-loading">加载中...</div>
+          <div v-else-if="documents.length===0" class="kb-empty">暂无文档，请先上传</div>
+          <div v-else class="kb-doc-list">
+            <div v-for="doc in documents" :key="doc.filename" class="kb-doc-item">
+              <div class="kb-doc-icon">{{ doc.file_type === 'PDF' ? '📕' : '📘' }}</div>
+              <div class="kb-doc-info">
+                <div class="kb-doc-name">{{ doc.filename }}</div>
+                <div class="kb-doc-meta">{{ doc.file_type }} · {{ doc.chunk_count }} 个片段</div>
+              </div>
+              <button class="kb-btn-danger" @click="deleteDoc(doc.filename)">删除</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── 会话记录 Tab ── -->
+      <div v-show="activeTab==='sessions'" class="kb-sessions-area">
+        <div class="kb-section">
+          <div class="kb-section-head">
+            <h3>历史会话</h3>
+            <button class="kb-btn-secondary" @click="loadSessions">刷新</button>
+          </div>
+          <div v-if="sessionsLoading" class="kb-loading">加载中...</div>
+          <div v-else-if="sessions.length===0" class="kb-empty">暂无历史会话</div>
+          <div v-else class="kb-session-list">
+            <div v-for="s in sessions" :key="s.session_id" :class="['kb-session-item', s.session_id===sessionId ? 'active':'']">
+              <div class="kb-session-info" @click="loadSession(s.session_id)">
+                <div class="kb-session-id">{{ s.session_id }}</div>
+                <div class="kb-session-meta">{{ s.message_count }} 条消息 · {{ new Date(s.updated_at).toLocaleString() }}</div>
+              </div>
+              <button class="kb-btn-danger-sm" @click="deleteSession(s.session_id)" title="删除">✕</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `,
+  setup() {
+    const { ref, nextTick } = Vue;
+
+    // ── 状态 ──
+    const activeTab = ref('chat');
+    const messages = ref([]);
+    const userInput = ref('');
+    const isLoading = ref(false);
+    const isComposing = ref(false);
+    const kbMessages = ref(null);
+    const kbTextarea = ref(null);
+    const fileInput = ref(null);
+
+    const userId = ref(localStorage.getItem('kb_userId') || ('kb_user_' + Math.random().toString(36).slice(2, 11)));
+    const sessionId = ref('kb_session_' + Date.now());
+
+    localStorage.setItem('kb_userId', userId.value);
+
+    let abortController = null;
+
+    // 文档管理状态
+    const documents = ref([]);
+    const docsLoading = ref(false);
+    const selectedFile = ref(null);
+    const isUploading = ref(false);
+    const uploadMsg = ref('');
+    const uploadErr = ref(false);
+
+    // 会话管理状态
+    const sessions = ref([]);
+    const sessionsLoading = ref(false);
+
+    // ── 工具函数 ──
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function parseMarkdown(text) {
+      if (typeof marked === 'undefined') return escapeHtml(text);
+      try {
+        marked.setOptions({
+          highlight: (code, lang) => {
+            if (typeof hljs !== 'undefined') {
+              const language = hljs.getLanguage(lang) ? lang : 'plaintext';
+              return hljs.highlight(code, { language }).value;
+            }
+            return code;
+          },
+          langPrefix: 'hljs language-',
+          breaks: true,
+          gfm: true,
+        });
+        return marked.parse(text);
+      } catch(e) {
+        return escapeHtml(text);
+      }
+    }
+
+    function scrollToBottom() {
+      nextTick(() => {
+        if (kbMessages.value) kbMessages.value.scrollTop = kbMessages.value.scrollHeight;
+      });
+    }
+
+    function autoResize(e) {
+      const ta = e.target;
+      ta.style.height = 'auto';
+      ta.style.height = ta.scrollHeight + 'px';
+    }
+
+    // ── 对话 ──
+    function newSession() {
+      sessionId.value = 'kb_session_' + Date.now();
+      messages.value = [];
+    }
+
+    function handleStop() {
+      if (abortController) abortController.abort();
+    }
+
+    function handleKeyDown(e) {
+      if (e.key === 'Enter' && !e.shiftKey && !isComposing.value) {
+        e.preventDefault();
+        handleSend();
+      }
+    }
+
+    async function handleSend() {
+      const text = userInput.value.trim();
+      if (!text || isLoading.value || isComposing.value) return;
+
+      messages.value.push({ text, isUser: true });
+      userInput.value = '';
+      if (kbTextarea.value) kbTextarea.value.style.height = 'auto';
+
+      isLoading.value = true;
+      messages.value.push({ text: '', isUser: false, isThinking: true, ragTrace: null, ragSteps: [] });
+      const botIdx = messages.value.length - 1;
+
+      abortController = new AbortController();
+      scrollToBottom();
+
+      try {
+        const resp = await fetch('/api/kb/chat/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text, user_id: userId.value, session_id: sessionId.value }),
+          signal: abortController.signal,
+        });
+
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buffer.indexOf('\n\n')) !== -1) {
+            const eventStr = buffer.slice(0, idx);
+            buffer = buffer.slice(idx + 2);
+            if (!eventStr.startsWith('data: ')) continue;
+            const dataStr = eventStr.slice(6);
+            if (dataStr === '[DONE]') continue;
+            try {
+              const data = JSON.parse(dataStr);
+              if (data.type === 'content') {
+                if (messages.value[botIdx].isThinking) messages.value[botIdx].isThinking = false;
+                messages.value[botIdx].text += data.content;
+              } else if (data.type === 'rag_step') {
+                if (!messages.value[botIdx].ragSteps) messages.value[botIdx].ragSteps = [];
+                messages.value[botIdx].ragSteps.push(data.step);
+              } else if (data.type === 'trace') {
+                messages.value[botIdx].ragTrace = data.rag_trace;
+              } else if (data.type === 'error') {
+                messages.value[botIdx].isThinking = false;
+                messages.value[botIdx].text += '\\n[错误: ' + data.content + ']';
+              }
+            } catch(e) {}
+            scrollToBottom();
+          }
+        }
+      } catch(e) {
+        messages.value[botIdx].isThinking = false;
+        if (e.name === 'AbortError') {
+          if (!messages.value[botIdx].text) messages.value[botIdx].text = '(已终止)';
+        } else {
+          messages.value[botIdx].text = '请求出错: ' + e.message;
+        }
+      } finally {
+        isLoading.value = false;
+        abortController = null;
+        scrollToBottom();
+      }
+    }
+
+    // ── 文档管理 ──
+    async function loadDocuments() {
+      docsLoading.value = true;
+      try {
+        const r = await fetch('/api/kb/documents');
+        const data = await r.json();
+        documents.value = data.documents || [];
+      } catch(e) {
+        documents.value = [];
+      } finally {
+        docsLoading.value = false;
+      }
+    }
+
+    function handleFileSelect(e) {
+      const files = e.target.files;
+      if (files && files.length > 0) {
+        selectedFile.value = files[0];
+        uploadMsg.value = '';
+        uploadErr.value = false;
+      }
+    }
+
+    async function uploadFile() {
+      if (!selectedFile.value) return;
+      isUploading.value = true;
+      uploadMsg.value = '上传中，请稍候...';
+      uploadErr.value = false;
+      try {
+        const fd = new FormData();
+        fd.append('file', selectedFile.value);
+        const r = await fetch('/api/kb/documents/upload', { method: 'POST', body: fd });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || '上传失败');
+        uploadMsg.value = data.message;
+        selectedFile.value = null;
+        if (fileInput.value) fileInput.value.value = '';
+        await loadDocuments();
+        setTimeout(() => { uploadMsg.value = ''; }, 4000);
+      } catch(e) {
+        uploadMsg.value = '上传失败: ' + e.message;
+        uploadErr.value = true;
+      } finally {
+        isUploading.value = false;
+      }
+    }
+
+    async function deleteDoc(filename) {
+      if (!confirm('确定删除文档「' + filename + '」及其所有向量吗？')) return;
+      try {
+        const r = await fetch('/api/kb/documents/' + encodeURIComponent(filename), { method: 'DELETE' });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || '删除失败');
+        await loadDocuments();
+      } catch(e) {
+        alert('删除失败: ' + e.message);
+      }
+    }
+
+    // ── 会话记录 ──
+    async function loadSessions() {
+      sessionsLoading.value = true;
+      try {
+        const r = await fetch('/api/kb/sessions/' + userId.value);
+        const data = await r.json();
+        sessions.value = data.sessions || [];
+      } catch(e) {
+        sessions.value = [];
+      } finally {
+        sessionsLoading.value = false;
+      }
+    }
+
+    async function loadSession(sid) {
+      try {
+        const r = await fetch('/api/kb/sessions/' + userId.value + '/' + sid);
+        const data = await r.json();
+        messages.value = (data.messages || []).map(m => ({
+          text: m.content,
+          isUser: m.type === 'human',
+          ragTrace: m.rag_trace || null,
+          ragSteps: [],
+        }));
+        sessionId.value = sid;
+        activeTab.value = 'chat';
+        scrollToBottom();
+      } catch(e) {
+        alert('加载会话失败: ' + e.message);
+      }
+    }
+
+    async function deleteSession(sid) {
+      if (!confirm('确定删除会话「' + sid + '」吗？')) return;
+      try {
+        const r = await fetch('/api/kb/sessions/' + userId.value + '/' + sid, { method: 'DELETE' });
+        if (!r.ok) {
+          const data = await r.json();
+          throw new Error(data.detail || '删除失败');
+        }
+        sessions.value = sessions.value.filter(s => s.session_id !== sid);
+        if (sessionId.value === sid) newSession();
+      } catch(e) {
+        alert('删除失败: ' + e.message);
+      }
+    }
+
+    function switchToTab(tab) {
+      activeTab.value = tab;
+      if (tab === 'docs') loadDocuments();
+      if (tab === 'sessions') loadSessions();
+    }
+
+    return {
+      activeTab, messages, userInput, isLoading, isComposing,
+      kbMessages, kbTextarea, fileInput,
+      userId, sessionId,
+      documents, docsLoading, selectedFile, isUploading, uploadMsg, uploadErr,
+      sessions, sessionsLoading,
+      escapeHtml, parseMarkdown, scrollToBottom, autoResize,
+      newSession, handleStop, handleKeyDown, handleSend,
+      loadDocuments, handleFileSelect, uploadFile, deleteDoc,
+      loadSessions, loadSession, deleteSession, switchToTab,
+    };
+  },
+};
+
 /* ── Router ── */
 const routes = [
   { path: '/', component: ChatPage },
   { path: '/agents', component: AgentsPage },
   { path: '/dashboard', component: DashboardPage },
+  { path: '/knowledge', component: KnowledgePage },
 ];
 
 const router = createRouter({
@@ -801,6 +1246,9 @@ const app = createApp({
           </router-link>
           <router-link to="/agents" class="nav-item" active-class="active">
             <span class="icon">🤖</span> Agents
+          </router-link>
+          <router-link to="/knowledge" class="nav-item" active-class="active">
+            <span class="icon">📚</span> 知识库
           </router-link>
           <router-link to="/dashboard" class="nav-item" active-class="active">
             <span class="icon">📊</span> Dashboard

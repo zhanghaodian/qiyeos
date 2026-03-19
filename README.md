@@ -1,8 +1,8 @@
 # QiyeOS — 企业级 Agent 操作系统
 
-> Enterprise-grade Multi-Agent Operating System
+> Enterprise-grade Multi-Agent Operating System with Built-in Knowledge Base
 
-QiyeOS 是一个**真实可运行的**多智能体操作系统，集成真实 LLM API、SQLite 持久化数据库、BM25+向量混合检索记忆、技能调用系统和 Web 可视化界面。系统通过主 Agent (LLM) 智能路由和规划 + 子 Agent (LLM) 并行执行的架构，实现了企业中多个 AI 岗位协同工作的全流程。
+QiyeOS 是一个**真实可运行的**多智能体操作系统，集成真实 LLM API、SQLite 持久化数据库、BM25+向量混合检索记忆、技能调用系统、**内置知识库问答系统（RAG）** 和 Web 可视化界面。系统通过主 Agent (LLM) 智能路由和规划 + 子 Agent (LLM) 并行执行的架构，实现了企业中多个 AI 岗位协同工作的全流程。
 
 ---
 
@@ -13,12 +13,13 @@ QiyeOS 是一个**真实可运行的**多智能体操作系统，集成真实 LL
 | **真实 LLM 驱动** | 所有 Agent 通过 OpenAI 兼容 API 调用真实大模型（支持 Qwen / DeepSeek / OpenAI 等） |
 | **SQLite 持久化** | 记忆、任务日志、LLM 对话历史、向量嵌入全部持久化，重启不丢失 |
 | **BM25+向量混合检索** | 共享记忆使用 BM25 关键词匹配 + Embedding 余弦相似度加权检索 |
+| **内置知识库系统** | 完整 RAG 管线（文档解析→三级分块→混合检索→Auto-merge→重排→流式回答），无需外部服务 |
 | **技能调用系统** | Agent 可调用 Web 搜索、天气查询、路线规划等外部技能获取实时信息 |
 | **智能路由** | Master Agent 自动区分闲聊/信息查询/业务任务，按需调度 |
 | **群体记忆机制** | Agent 间通过发布-订阅模式共享知识，LLM 自动决策是否写入共享记忆 |
 | **RBAC 权限控制** | 25 种细粒度权限 + 6 种预设角色 + 策略引擎（限流/数据域隔离）+ 审计日志 |
 | **多智能体协作** | 主 Agent 用 LLM 分解任务 → 子 Agent 并行执行 → LLM 汇总结果 |
-| **Web 可视化界面** | Vue 3 SPA 界面，支持 Agent 独立对话、仪表盘监控、Agent 创建管理 |
+| **Web 可视化界面** | Vue 3 SPA 界面，支持 Agent 独立对话、知识库问答、仪表盘监控、Agent 创建管理 |
 | **反幻觉机制** | 多层防护：领域相关性检测、技能调用强制规则、失败时禁止编造 |
 
 ---
@@ -54,9 +55,27 @@ TAVILY_API_KEY=tvly-your-key
 
 # 数据库
 DB_PATH=qiyeos.db
+
+# Milvus 向量数据库（知识库功能需要）
+MILVUS_HOST=127.0.0.1
+MILVUS_PORT=19530
+MILVUS_COLLECTION=embeddings_collection
+EMBEDDING_DIM=1024
 ```
 
-### 3. 启动
+### 3. 启动 Milvus（知识库功能需要）
+
+```bash
+# 使用 Docker 快速启动
+docker run -d --name milvus-standalone \
+  -p 19530:19530 -p 9091:9091 \
+  -v $(pwd)/volumes/milvus:/var/lib/milvus \
+  milvusdb/milvus:latest standalone
+```
+
+> 若不需要知识库功能，可跳过此步骤。QiyeOS 在 Milvus 未启动时会自动降级，不影响其他功能。
+
+### 4. 启动
 
 **Web 界面模式**（推荐）：
 
@@ -94,6 +113,27 @@ python main.py
 | AI 舆情分析师 | 📡 | 舆情监控、负面预警 |
 | 自定义 Agent | 🧩 | 根据描述自动生成 |
 
+### 知识库页面 (`/knowledge`) 🆕
+
+企业内部文档问答系统，三标签页布局：
+
+**对话标签页**：
+- SSE 流式输出，实时逐字显示回答
+- RAG 步骤实时可视化（检索→评分→改写→扩展）
+- 点击展开检索详情（来源文档、匹配片段、相关性分数）
+- Markdown + 代码高亮渲染
+- 支持中途停止生成、新建会话
+
+**文档管理标签页**：
+- 拖拽或点击上传 PDF / Word 文档
+- 显示已上传文档列表（文件名、向量块数）
+- 一键删除文档及其全部向量数据
+
+**会话记录标签页**：
+- 历史会话列表（时间、消息数）
+- 点击加载历史对话继续提问
+- 删除指定会话
+
 ### Agents 页面 (`/agents`)
 
 - 创建/编辑/删除自定义 Agent
@@ -110,6 +150,72 @@ python main.py
 
 ---
 
+## 知识库系统 (RAG)
+
+### 文档处理管线
+
+上传 PDF 或 Word 文档后，系统自动完成三级分块并写入 Milvus：
+
+```
+原始文档
+  ↓
+  L1 父块 (≈1200 字符)  ─┐
+  L2 子块 (≈600 字符)   ─┤→ 存入 ParentChunkStore (JSON)
+  L3 叶块 (≈300 字符)   ─┘→ Dense + Sparse 向量化 → Milvus
+```
+
+- **Dense 向量**: 通过 Embedding API 生成，用于语义相似度检索
+- **Sparse 向量**: BM25 算法生成，用于关键词精确匹配
+- **混合检索**: RRF 融合排序（Reciprocal Rank Fusion）
+
+### RAG 查询管线（LanGraph 状态机）
+
+```
+用户提问
+  ↓
+混合检索 (Milvus hybrid_search)
+  ↓
+相关性评分 (LLM 逐块打分)
+  ↓
+  ├─ 足够相关 → Auto-merge (叶块→父块/祖块) → 生成回答
+  └─ 不足 → 查询改写 (Step-Back + HyDE) → 扩展检索 → 生成回答
+```
+
+### Auto-merge 机制
+
+同一父块下命中叶块数 ≥ `AUTO_MERGE_THRESHOLD`（默认 2）时，自动用父块替代，提供更完整的上下文：
+
+```
+L3 叶块A ─┐
+L3 叶块B ─┤ → 同属 L2 父块 → 替换为 L2 父块（更多上下文）
+L3 叶块C ─┘
+```
+
+### 查询改写策略
+
+- **Step-Back Prompting**: 将具体问题抽象为更宏观的通用问题，扩大检索范围
+- **HyDE (假设文档嵌入)**: 先生成假设性答案，用其向量检索语义相近的真实内容
+
+### Reranking（可选）
+
+配置 `RERANK_MODEL` 和 `RERANK_BINDING_HOST` 启用 Jina 或其他重排序服务，对检索结果精排后再生成回答。
+
+### 知识库相关 API
+
+```
+POST   /api/kb/chat/stream           # SSE 流式对话（核心）
+POST   /api/kb/chat                  # 非流式对话（备用）
+GET    /api/kb/sessions/{user_id}    # 列出用户会话
+GET    /api/kb/sessions/{user_id}/{session_id}  # 获取会话消息
+DELETE /api/kb/sessions/{user_id}/{session_id}  # 删除会话
+GET    /api/kb/documents             # 列出已上传文档
+POST   /api/kb/documents/upload      # 上传文档（PDF/Word）
+DELETE /api/kb/documents/{filename}  # 删除文档
+POST   /api/kb/retrieve              # 纯检索接口（供 skill 调用）
+```
+
+---
+
 ## 技能系统 (Skills)
 
 Agent 通过 `[SKILL_CALL]` 格式调用外部技能获取实时信息。LLM 自动识别用户意图并选择合适的技能。
@@ -121,6 +227,7 @@ Agent 通过 `[SKILL_CALL]` 格式调用外部技能获取实时信息。LLM 自
 | 🗺️ 路线规划 | `amap_route` | 驾车/步行/公交路线规划 | 高德地图 API |
 | 📍 POI 搜索 | `amap_poi` | 周边地点、餐厅、商场搜索 | 高德地图 API |
 | 🕐 时间查询 | `datetime` | 当前日期时间、时区转换 | 系统时钟 |
+| 📚 知识库检索 | `rag_knowledge` | 从企业内部文档检索相关内容 | 本地 Milvus |
 
 ### 技能调用流程
 
@@ -144,6 +251,7 @@ LLM 基于搜索结果组织中文回答
 | weather | 无需配置 | Open-Meteo 免费 API |
 | amap_route / amap_poi | `AMAP_API_KEY` | 高德开放平台 |
 | datetime | 无需配置 | 系统内置 |
+| rag_knowledge | 需要 Milvus 运行 | 本地部署 |
 
 ---
 
@@ -162,9 +270,9 @@ LLM 基于搜索结果组织中文回答
 
 ```
 查询 → ┬─ BM25 (jieba 分词) ──→ 关键词得分 (权重 0.3)
-       └─ Embedding (DashScope API) → 余弦相似度 (权重 0.7)
-                                        ↓
-                                   加权排序 → Top-K 结果
+       └─ Embedding (API) ──→ 余弦相似度 (权重 0.7)
+                                 ↓
+                            加权排序 → Top-K 结果
 ```
 
 - **BM25**: 适合精确关键词匹配（如"退款率"、"客户投诉"）
@@ -209,39 +317,41 @@ Master Agent 使用 LLM 进行三层路由：
 ## 系统架构
 
 ```
-                    ┌──────────────────────────────────────────────────┐
-                    │               Web 界面 (Vue 3 SPA)               │
-                    │  Chat (per-agent) │ Agents CRUD │ Dashboard      │
-                    └─────────────────────────┬────────────────────────┘
-                                              │ Fetch API
-                    ┌─────────────────────────▼────────────────────────┐
-                    │              FastAPI Backend (:8000)              │
-                    └─────────────────────────┬────────────────────────┘
-                                              │
-        ┌─────────────────────────────────────┼─────────────────────────┐
-        │                            Agent 框架                         │
-        │                                                               │
-        │  ┌───────────────────────────────────────────────────────┐    │
-        │  │                    Master Agent                       │    │
-        │  │  路由(chat/task) → 规划(LLM) → 调度 → 聚合(LLM)      │    │
-        │  └──────────────┬──────────┬──────────┬─────────────────┘    │
-        │                 │          │          │                       │
-        │        ┌────────▼──┐ ┌────▼─────┐ ┌──▼────────┐             │
-        │        │ AI 客服 💬│ │ AI 销售 💰│ │ AI 分析 📊│  ...更多    │
-        │        └───────────┘ └──────────┘ └───────────┘             │
-        └─────────────────────────────────────────────────────────────┘
+                ┌────────────────────────────────────────────────────┐
+                │               Web 界面 (Vue 3 SPA)                │
+                │  Chat │ 知识库(RAG) │ Agents CRUD │ Dashboard     │
+                └─────────────────────────┬──────────────────────────┘
+                                          │ Fetch API / SSE
+                ┌─────────────────────────▼──────────────────────────┐
+                │              FastAPI Backend (:8000)               │
+                │      /api/*  (Agent/Memory)                        │
+                │      /api/kb/* (Knowledge Base RAG)                │
+                └──────────────────────┬─────────────────────────────┘
+                                       │
+      ┌────────────────────────────────┼──────────────────────────────┐
+      │                       Agent 框架                              │
+      │  ┌─────────────────────────────────────────────────────────┐  │
+      │  │                    Master Agent                         │  │
+      │  │  路由(chat/task) → 规划(LLM) → 调度 → 聚合(LLM)        │  │
+      │  └──────────┬──────────┬──────────┬────────────────────────┘  │
+      │             │          │          │                            │
+      │    ┌────────▼──┐ ┌────▼─────┐ ┌──▼────────┐                  │
+      │    │ AI 客服 💬│ │ AI 销售 💰│ │ AI 分析 📊│  ...更多         │
+      │    └───────────┘ └──────────┘ └───────────┘                  │
+      └────────────────────────────────────────────────────────────┘
                     │                │                │
-        ┌───────────▼────────┐  ┌───▼──────────┐  ┌──▼──────────────┐
-        │   技能系统 (Skills) │  │  记忆系统     │  │  权限系统       │
-        │ web_search│weather │  │ SQLite + BM25 │  │ RBAC + 策略引擎 │
-        │ amap_route│datetime│  │ + Embedding   │  │ + 审计日志      │
-        └────────────────────┘  └──────────────┘  └─────────────────┘
-                    │                │
-        ┌───────────▼────┐  ┌───────▼───────────┐
-        │ 外部 API       │  │  LLM API          │
-        │ Tavily/Open-   │  │ Qwen / DeepSeek / │
-        │ Meteo/高德     │  │ OpenAI / 本地部署  │
-        └────────────────┘  └───────────────────┘
+      ┌─────────────▼──────┐  ┌─────▼──────────┐  ┌──▼──────────────┐
+      │   技能系统 (Skills) │  │  记忆系统       │  │  知识库 (RAG)   │
+      │ web_search│weather │  │ SQLite + BM25  │  │ LanGraph 状态机 │
+      │ amap_route│datetime│  │ + Embedding    │  │ Milvus 混合检索 │
+      │ rag_knowledge       │  │                │  │ Auto-merge      │
+      └────────────────────┘  └────────────────┘  └─────────────────┘
+                    │                │                │
+      ┌─────────────▼────┐  ┌───────▼────────┐  ┌───▼──────────────┐
+      │ 外部 API          │  │  LLM API       │  │  Milvus          │
+      │ Tavily/Open-      │  │ Qwen/DeepSeek/ │  │  向量数据库      │
+      │ Meteo/高德        │  │ OpenAI/本地    │  │  (Docker)        │
+      └───────────────────┘  └────────────────┘  └──────────────────┘
 ```
 
 ---
@@ -283,7 +393,22 @@ qiyeos/
 │   ├── customer_service.py        #   AI客服
 │   ├── sales.py                   #   AI销售
 │   ├── analyst.py                 #   AI分析师
-│   └── sentiment.py               #   AI舆情
+│   ├── sentiment.py               #   AI舆情
+│   ├── knowledge.py               #   AI知识库助手
+│   └── custom.py                  #   自定义 Agent
+│
+├── knowledge/                     # 知识库 RAG 子系统
+│   ├── __init__.py
+│   ├── schemas.py                 #   Pydantic 数据模型
+│   ├── document_loader.py         #   PDF/Word 解析 + 三级分块
+│   ├── embedding.py               #   Dense + Sparse (BM25) 向量生成
+│   ├── milvus_client.py           #   Milvus 集合管理 & 混合检索
+│   ├── milvus_writer.py           #   文档向量化写入
+│   ├── parent_chunk_store.py      #   L1/L2 父块 JSON 存储
+│   ├── rag_pipeline.py            #   LanGraph RAG 状态机
+│   ├── rag_utils.py               #   混合检索、重排、查询改写
+│   ├── tools.py                   #   search_knowledge_base LangChain 工具
+│   └── agent.py                   #   LangChain Agent + 会话存储
 │
 ├── skills/                        # 技能系统
 │   ├── base.py                    #   BaseSkill 接口
@@ -292,19 +417,24 @@ qiyeos/
 │   ├── weather/                   #   天气查询 (Open-Meteo)
 │   ├── amap_route/                #   路线规划 (高德)
 │   ├── amap_poi/                  #   POI 搜索 (高德)
-│   └── datetime/                  #   日期时间
+│   ├── datetime/                  #   日期时间
+│   └── rag_knowledge/             #   知识库检索（调用本地 RAG 管线）
 │
 ├── data/
-│   └── loader.py                  # 业务数据加载 + 领域相关性检测
+│   ├── loader.py                  #   业务数据加载 + 领域相关性检测
+│   ├── documents/                 #   上传的原始文档（PDF/Word）
+│   ├── parent_chunks.json         #   L1/L2 父块存储
+│   └── kb_conversations.json      #   知识库会话历史
 │
 ├── web/
-│   ├── server.py                  # FastAPI 应用 + 系统引导（Web 入口）
-│   └── routes.py                  # API 路由
+│   ├── server.py                  #   FastAPI 应用 + 系统引导（Web 入口）
+│   ├── routes.py                  #   Agent/Memory API 路由
+│   └── kb_routes.py               #   知识库 /api/kb/* API 路由
 │
 └── static/                        # 前端
-    ├── index.html
-    ├── css/style.css              # 暗色主题设计系统
-    └── js/app.js                  # Vue 3 SPA (Chat/Agents/Dashboard)
+    ├── index.html                 #   CDN: Vue 3 + marked.js + highlight.js
+    ├── css/style.css              #   暗色主题设计系统 + 知识库页面样式
+    └── js/app.js                  #   Vue 3 SPA (Chat/Knowledge/Agents/Dashboard)
 ```
 
 ---
@@ -426,6 +556,26 @@ class MySkill(BaseSkill):
 
 在 `web/server.py` 的 `_build_skills()` 中注册即可。
 
+### 扩展知识库 RAG 配置
+
+通过 `.env` 调整 RAG 行为，无需修改代码：
+
+```ini
+# 调整 Auto-merge 灵敏度（命中多少叶块触发合并）
+AUTO_MERGE_THRESHOLD=2
+
+# 启用/禁用 Auto-merge
+AUTO_MERGE_ENABLED=true
+
+# 使用独立的文档评分模型（不填则与 LLM_MODEL 相同）
+GRADE_MODEL=qwen-turbo
+
+# 启用 Jina 重排序（提升精度，增加延迟）
+RERANK_MODEL=jina-reranker-v2-base-multilingual
+RERANK_BINDING_HOST=https://api.jina.ai/v1
+RERANK_API_KEY=jina-your-key
+```
+
 ---
 
 ## 技术栈
@@ -434,10 +584,13 @@ class MySkill(BaseSkill):
 |------|------|
 | 后端框架 | FastAPI + Uvicorn |
 | LLM 调用 | OpenAI Python SDK (兼容模式) |
-| 向量嵌入 | DashScope text-embedding-v3 |
-| 混合检索 | rank-bm25 + numpy + jieba |
+| 向量嵌入 | OpenAI Embedding API (兼容任意提供商) |
+| Agent RAG 框架 | LangChain + LanGraph |
+| 混合检索 | Milvus (HNSW Dense + Sparse Inverted Index) + RRF 融合 |
+| 共享记忆检索 | rank-bm25 + numpy + jieba |
 | 数据库 | SQLite (WAL 模式) |
 | 前端 | Vue 3 + Vue Router 4 (CDN, 无构建) |
+| Markdown 渲染 | marked.js + highlight.js |
 | HTTP 客户端 | httpx (异步) |
 
 ---

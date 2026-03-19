@@ -2,9 +2,12 @@
 API Routes — all /api/* endpoints for QiyeOS web interface.
 """
 
+import os
 import time
 import uuid
-from fastapi import APIRouter, HTTPException
+import httpx
+from fastapi import APIRouter, HTTPException, UploadFile, File, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from agents.custom import CustomAgent
@@ -28,6 +31,7 @@ AGENT_MAP = {
     "sales": "sales-001",
     "analyst": "analyst-001",
     "sentiment": "sentiment-001",
+    "kb": "kb-001",
 }
 
 # ── Prompt generation template ──

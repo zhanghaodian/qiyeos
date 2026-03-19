@@ -1,14 +1,14 @@
 [
   {
-    "refund_id": "RF-20240611-0034",
-    "order_id": "ORD-20240608-0203",
+    "refund_id": "RF-20260306-0034",
+    "order_id": "ORD-20260303-0203",
     "customer_id": "C10891",
     "refund_amount": 1280.00,
     "payment_method": "alipay",
     "refund_reason": "商品质量问题",
     "stages": {
-      "S1_applied": "2024-06-11T10:00:00",
-      "S2_reviewed": "2024-06-13T14:30:00",
+      "S1_applied": "2026-03-06T10:00:00",
+      "S2_reviewed": "2026-03-08T14:30:00",
       "S3_payment_initiated": null,
       "S4_bank_processed": null,
       "S5_customer_received": null
@@ -23,18 +23,18 @@
     "status": "processing"
   },
   {
-    "refund_id": "RF-20240613-0078",
-    "order_id": "ORD-20240610-0156",
+    "refund_id": "RF-20260308-0078",
+    "order_id": "ORD-20260305-0156",
     "customer_id": "C10567",
     "refund_amount": 299.00,
     "payment_method": "bank_card",
     "bank_name": "招商银行",
     "refund_reason": "七天无理由",
     "stages": {
-      "S1_applied": "2024-06-13T09:00:00",
-      "S2_reviewed": "2024-06-13T09:15:00",
-      "S3_payment_initiated": "2024-06-13T16:00:00",
-      "S4_bank_processed": "2024-06-14T10:00:00",
+      "S1_applied": "2026-03-08T09:00:00",
+      "S2_reviewed": "2026-03-08T09:15:00",
+      "S3_payment_initiated": "2026-03-08T16:00:00",
+      "S4_bank_processed": "2026-03-09T10:00:00",
       "S5_customer_received": null
     },
     "stage_notes": {
@@ -50,14 +50,14 @@
     "actual_bank_status": "已到账（银行侧确认）"
   },
   {
-    "refund_id": "RF-20240614-0055",
-    "order_id": "ORD-20240614-0289",
+    "refund_id": "RF-20260309-0055",
+    "order_id": "ORD-20260309-0289",
     "customer_id": "C11245",
     "refund_amount": 459.00,
     "payment_method": "wechat",
     "refund_reason": "促销退货-满赠不退赠品",
     "stages": {
-      "S1_applied": "2024-06-14T08:30:00",
+      "S1_applied": "2026-03-09T08:30:00",
       "S2_reviewed": null,
       "S3_payment_initiated": null,
       "S4_bank_processed": null,
@@ -73,16 +73,16 @@
     "review_queue_position": 47
   },
   {
-    "refund_id": "RF-20240614-0071",
-    "order_id": "ORD-20240611-0834",
+    "refund_id": "RF-20260309-0071",
+    "order_id": "ORD-20260306-0834",
     "customer_id": "C12034",
     "refund_amount": 899.00,
     "payment_method": "alipay",
     "refund_reason": "商品与描述不符",
     "stages": {
-      "S1_applied": "2024-06-14T11:00:00",
-      "S2_reviewed": "2024-06-14T11:20:00",
-      "S3_payment_initiated": "2024-06-15T10:00:00",
+      "S1_applied": "2026-03-09T11:00:00",
+      "S2_reviewed": "2026-03-09T11:20:00",
+      "S3_payment_initiated": "2026-03-10T10:00:00",
       "S4_bank_processed": null,
       "S5_customer_received": null
     },
@@ -97,16 +97,16 @@
     "status": "processing"
   },
   {
-    "refund_id": "RF-20240614-0089",
-    "order_id": "ORD-20240610-1567",
+    "refund_id": "RF-20260309-0089",
+    "order_id": "ORD-20260305-1567",
     "customer_id": "C12990",
     "refund_amount": 2680.00,
     "payment_method": "bank_card",
     "bank_name": "工商银行",
     "refund_reason": "商品质量问题",
     "stages": {
-      "S1_applied": "2024-06-14T09:00:00",
-      "S2_reviewed": "2024-06-16T15:00:00",
+      "S1_applied": "2026-03-09T09:00:00",
+      "S2_reviewed": "2026-03-11T15:00:00",
       "S3_payment_initiated": null,
       "S4_bank_processed": null,
       "S5_customer_received": null
@@ -121,17 +121,17 @@
     "status": "processing"
   },
   {
-    "refund_id": "RF-20240615-0042",
-    "order_id": "ORD-20240612-0087",
+    "refund_id": "RF-20260310-0042",
+    "order_id": "ORD-20260307-0087",
     "customer_id": "C10234",
     "refund_amount": 568.00,
     "payment_method": "wechat",
     "refund_reason": "七天无理由",
     "stages": {
-      "S1_applied": "2024-06-15T14:00:00",
-      "S2_reviewed": "2024-06-15T14:12:00",
-      "S3_payment_initiated": "2024-06-16T10:00:00",
-      "S4_bank_processed": "2024-06-17T09:30:00",
+      "S1_applied": "2026-03-10T14:00:00",
+      "S2_reviewed": "2026-03-10T14:12:00",
+      "S3_payment_initiated": "2026-03-11T10:00:00",
+      "S4_bank_processed": "2026-03-12T09:30:00",
       "S5_customer_received": null
     },
     "stage_notes": {
@@ -147,17 +147,17 @@
     "actual_bank_status": "微信侧已退款成功，待系统对账确认"
   },
   {
-    "refund_id": "RF-20240615-0063",
-    "order_id": "ORD-20240613-0521",
+    "refund_id": "RF-20260310-0063",
+    "order_id": "ORD-20260308-0521",
     "customer_id": "C11678",
     "refund_amount": 749.00,
     "payment_method": "wechat",
     "refund_reason": "商品质量问题",
     "stages": {
-      "S1_applied": "2024-06-15T16:00:00",
-      "S2_reviewed": "2024-06-15T16:10:00",
-      "S3_payment_initiated": "2024-06-16T16:00:00",
-      "S4_bank_processed": "2024-06-17T14:00:00",
+      "S1_applied": "2026-03-10T16:00:00",
+      "S2_reviewed": "2026-03-10T16:10:00",
+      "S3_payment_initiated": "2026-03-11T16:00:00",
+      "S4_bank_processed": "2026-03-12T14:00:00",
       "S5_customer_received": null
     },
     "stage_notes": {
@@ -173,14 +173,14 @@
     "actual_bank_status": "微信侧已退款成功"
   },
   {
-    "refund_id": "RF-20240616-0098",
-    "order_id": "ORD-20240613-1045",
+    "refund_id": "RF-20260311-0098",
+    "order_id": "ORD-20260308-1045",
     "customer_id": "C12278",
     "refund_amount": 356.00,
     "payment_method": "alipay",
     "refund_reason": "促销退货-满赠退款计算争议",
     "stages": {
-      "S1_applied": "2024-06-16T10:00:00",
+      "S1_applied": "2026-03-11T10:00:00",
       "S2_reviewed": null,
       "S3_payment_initiated": null,
       "S4_bank_processed": null,
@@ -196,18 +196,18 @@
     "review_queue_position": 62
   },
   {
-    "refund_id": "RF-20240617-0045",
-    "order_id": "ORD-20240612-1123",
+    "refund_id": "RF-20260312-0045",
+    "order_id": "ORD-20260307-1123",
     "customer_id": "C12390",
     "refund_amount": 1599.00,
     "payment_method": "bank_card",
     "bank_name": "建设银行信用卡",
     "refund_reason": "七天无理由",
     "stages": {
-      "S1_applied": "2024-06-17T09:00:00",
-      "S2_reviewed": "2024-06-17T09:08:00",
-      "S3_payment_initiated": "2024-06-17T16:00:00",
-      "S4_bank_processed": "2024-06-18T11:00:00",
+      "S1_applied": "2026-03-12T09:00:00",
+      "S2_reviewed": "2026-03-12T09:08:00",
+      "S3_payment_initiated": "2026-03-12T16:00:00",
+      "S4_bank_processed": "2026-03-13T11:00:00",
       "S5_customer_received": null
     },
     "stage_notes": {
@@ -223,19 +223,19 @@
     "actual_bank_status": "银行处理中（信用卡退款周期较长）"
   },
   {
-    "refund_id": "RF-20240617-0067",
-    "order_id": "ORD-20240614-1634",
+    "refund_id": "RF-20260312-0067",
+    "order_id": "ORD-20260309-1634",
     "customer_id": "C13012",
     "refund_amount": 399.00,
     "actual_refund_amount": 369.00,
     "payment_method": "alipay",
     "refund_reason": "七天无理由",
     "stages": {
-      "S1_applied": "2024-06-17T14:00:00",
-      "S2_reviewed": "2024-06-17T14:10:00",
-      "S3_payment_initiated": "2024-06-18T10:00:00",
-      "S4_bank_processed": "2024-06-18T15:00:00",
-      "S5_customer_received": "2024-06-19T09:00:00"
+      "S1_applied": "2026-03-12T14:00:00",
+      "S2_reviewed": "2026-03-12T14:10:00",
+      "S3_payment_initiated": "2026-03-13T10:00:00",
+      "S4_bank_processed": "2026-03-13T15:00:00",
+      "S5_customer_received": "2026-03-14T09:00:00"
     },
     "stage_notes": {
       "S1_to_S2": "自动审核通过",
@@ -250,17 +250,17 @@
     "status": "completed"
   },
   {
-    "refund_id": "RF-20240617-0082",
-    "order_id": "ORD-20240615-0967",
+    "refund_id": "RF-20260312-0082",
+    "order_id": "ORD-20260310-0967",
     "customer_id": "C12156",
     "refund_amount": 189.00,
     "payment_method": "bank_card",
     "bank_name": "农业银行",
     "refund_reason": "不想要了",
     "stages": {
-      "S1_applied": "2024-06-17T16:00:00",
-      "S2_reviewed": "2024-06-17T16:05:00",
-      "S3_payment_initiated": "2024-06-18T10:00:00",
+      "S1_applied": "2026-03-12T16:00:00",
+      "S2_reviewed": "2026-03-12T16:05:00",
+      "S3_payment_initiated": "2026-03-13T10:00:00",
       "S4_bank_processed": null,
       "S5_customer_received": null
     },
@@ -275,15 +275,15 @@
     "status": "processing"
   },
   {
-    "refund_id": "RF-20240617-0091",
-    "order_id": "ORD-20240614-0312",
+    "refund_id": "RF-20260312-0091",
+    "order_id": "ORD-20260309-0312",
     "customer_id": "C11023",
     "refund_amount": 200.00,
     "actual_refund_amount": 170.00,
     "payment_method": "wechat",
     "refund_reason": "促销退货-满减券退款争议",
     "stages": {
-      "S1_applied": "2024-06-17T09:30:00",
+      "S1_applied": "2026-03-12T09:30:00",
       "S2_reviewed": null,
       "S3_payment_initiated": null,
       "S4_bank_processed": null,
@@ -299,17 +299,17 @@
     "review_queue_position": 35
   },
   {
-    "refund_id": "RF-20240618-0112",
-    "order_id": "ORD-20240616-1256",
+    "refund_id": "RF-20260313-0112",
+    "order_id": "ORD-20260311-1256",
     "customer_id": "C12634",
     "refund_amount": 589.00,
     "actual_refund_amount": 559.00,
     "payment_method": "alipay",
     "refund_reason": "商品质量问题",
     "stages": {
-      "S1_applied": "2024-06-18T11:00:00",
-      "S2_reviewed": "2024-06-18T11:15:00",
-      "S3_payment_initiated": "2024-06-19T10:00:00",
+      "S1_applied": "2026-03-13T11:00:00",
+      "S2_reviewed": "2026-03-13T11:15:00",
+      "S3_payment_initiated": "2026-03-14T10:00:00",
       "S4_bank_processed": null,
       "S5_customer_received": null
     },
@@ -325,16 +325,16 @@
     "status": "processing"
   },
   {
-    "refund_id": "RF-20240618-0156",
-    "order_id": "ORD-20240615-1490",
+    "refund_id": "RF-20260313-0156",
+    "order_id": "ORD-20260310-1490",
     "customer_id": "C12878",
     "refund_amount": 328.00,
     "payment_method": "wechat",
     "refund_reason": "七天无理由",
     "stages": {
-      "S1_applied": "2024-06-18T15:00:00",
-      "S2_reviewed": "2024-06-18T15:08:00",
-      "S3_payment_initiated": "2024-06-19T16:00:00",
+      "S1_applied": "2026-03-13T15:00:00",
+      "S2_reviewed": "2026-03-13T15:08:00",
+      "S3_payment_initiated": "2026-03-14T16:00:00",
       "S4_bank_processed": null,
       "S5_customer_received": null
     },
@@ -349,14 +349,14 @@
     "status": "processing"
   },
   {
-    "refund_id": "RF-20240620-0134",
-    "order_id": "ORD-20240618-1378",
+    "refund_id": "RF-20260315-0134",
+    "order_id": "ORD-20260313-1378",
     "customer_id": "C12756",
     "refund_amount": 2345.00,
     "payment_method": "alipay",
     "refund_reason": "商品质量问题-批量退货",
     "stages": {
-      "S1_applied": "2024-06-20T08:00:00",
+      "S1_applied": "2026-03-15T08:00:00",
       "S2_reviewed": null,
       "S3_payment_initiated": null,
       "S4_bank_processed": null,
