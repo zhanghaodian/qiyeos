@@ -13,6 +13,7 @@ import asyncio
 import sys
 import os
 import time
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -32,8 +33,11 @@ from core.auth.permissions import PermissionManager
 from core.auth.policy import PolicyEngine
 from core.messaging.bus import MessageBus
 from core.agent.registry import AgentRegistry
+from core.agent.base import BaseAgent
+from core.memory.compressor import ConversationCompressor
 from core.agent.master import MasterAgent
 from core.dashboard.monitor import Dashboard
+from core.skills.manager import build_default_skill_manager
 
 from agents.customer_service import CustomerServiceAgent
 from agents.sales import SalesAgent
@@ -147,6 +151,13 @@ def build_system() -> tuple:
     bus = MessageBus()
     registry = AgentRegistry()
 
+    skill_manager = build_default_skill_manager(
+        workspace=Path(os.path.dirname(os.path.abspath(__file__))),
+        extra_dirs=[Path(p) for p in Config.SKILLS_EXTRA_DIRS],
+    )
+    BaseAgent.set_skill_manager(skill_manager)
+    BaseAgent.set_compressor(ConversationCompressor())
+
     return llm, store, collective, role_mgr, permissions, policy, bus, registry
 
 
@@ -185,6 +196,7 @@ HELP_TEXT = """
 [bold]可用命令:[/bold]
   [cyan]<任意文本>[/cyan]     → 后台提交任务，Master Agent 自动分解并调度（不阻塞终端）
   [cyan]/ask <agent> <问题>[/cyan] → 后台向指定Agent提问 (cs/sales/analyst/sentiment)
+  [cyan]/compact [agent][/cyan]   → 主动压缩当前会话历史（可选指定 agent: cs/sales/analyst/sentiment）
   [cyan]/wait[/cyan]          → 等待所有后台任务完成
   [cyan]/jobs[/cyan]          → 查看正在运行的后台任务
   [cyan]/results[/cyan]       → 查看最近的任务结果
@@ -205,6 +217,25 @@ AGENT_MAP = {
 }
 
 
+def _print_compact_result(console, agent_name: str, result: dict) -> None:
+    """Print a compact operation result to the console."""
+    if not result["compressed"]:
+        reason = result.get("skipped_reason", "")
+        console.print(f"[yellow]未压缩 ({agent_name}): {reason}[/yellow]")
+        return
+    before = result["total_tokens"]
+    compressed = result["compressed_count"]
+    kept = result["msg_count"] - compressed
+    after_est = before - int(before * (compressed / result["msg_count"]))
+    ratio = compressed / result["msg_count"] * 100
+    console.print(
+        f"[green]✓ 压缩完成 ({agent_name})[/green]  "
+        f"[dim]{result['msg_count']} 条消息 (~{before} tokens) → "
+        f"压缩了前 {compressed} 条 ({ratio:.0f}%)，保留后 {kept} 条，"
+        f"估算节省 ~{before - after_est} tokens[/dim]"
+    )
+
+
 async def async_input(prompt_text: str) -> str:
     """Non-blocking input that doesn't freeze the event loop."""
     loop = asyncio.get_event_loop()
@@ -216,6 +247,11 @@ async def main():
     master = create_agents(llm, store, collective, permissions, policy, bus, registry)
     dashboard = Dashboard(registry, permissions, bus, collective)
     tracker = TaskTracker()
+    cli_session_id = f"cli_master_{int(time.time())}"
+    cli_agent_sessions = {
+        key: f"cli_{key}_{int(time.time())}"
+        for key in AGENT_MAP
+    }
 
     dashboard.show_banner()
     console.print(f"[dim]LLM: {Config.LLM_BASE_URL} / {Config.LLM_MODEL}[/dim]")
@@ -307,6 +343,32 @@ async def main():
                     )
                 console.print(table)
 
+        elif user_input.startswith("/compact"):
+            arg = user_input[8:].strip()  # optional agent key after "/compact"
+            compressor = master._compressor
+            if not compressor:
+                console.print("[yellow]Context compression is not enabled.[/yellow]")
+            elif arg:
+                # Compress a specific agent's session
+                agent_id = AGENT_MAP.get(arg)
+                if not agent_id:
+                    console.print(f"[yellow]Unknown agent: {arg}. Use: cs/sales/analyst/sentiment[/yellow]")
+                else:
+                    agent = registry.get(agent_id)
+                    session_id = cli_agent_sessions.get(arg)
+                    console.print(f"[dim]正在压缩 {agent.name} 的会话历史...[/dim]")
+                    result = await compressor.compress_if_needed(
+                        agent_id, session_id, store, llm, force=True
+                    )
+                    _print_compact_result(console, agent.name, result)
+            else:
+                # Compress master session
+                console.print("[dim]正在压缩 Master 会话历史...[/dim]")
+                result = await compressor.compress_if_needed(
+                    "master-001", cli_session_id, store, llm, force=True
+                )
+                _print_compact_result(console, "Master Agent", result)
+
         elif user_input.startswith("/ask "):
             parts = user_input[5:].strip().split(" ", 1)
             if len(parts) < 2:
@@ -321,7 +383,10 @@ async def main():
                     agent = registry.get(agent_id)
                     if agent:
                         console.print(f"[dim]Task submitted to {agent.name} (background)...[/dim]")
-                        tracker.submit(agent.execute(question), f"/ask {agent_key}: {question[:40]}")
+                        tracker.submit(
+                            agent.execute(question, session_id=cli_agent_sessions[agent_key]),
+                            f"/ask {agent_key}: {question[:40]}",
+                        )
                     else:
                         console.print(f"[red]Agent {agent_id} not found[/red]")
 
@@ -331,7 +396,7 @@ async def main():
         else:
             # Submit task to master agent in background
             console.print(f"[dim]Task submitted to Master Agent (background)...[/dim]")
-            tracker.submit(master.execute(user_input), user_input[:50])
+            tracker.submit(master.execute(user_input, session_id=cli_session_id), user_input[:50])
 
     store.close()
     console.print("\n[bold green]QiyeOS 已退出。[/bold green]")

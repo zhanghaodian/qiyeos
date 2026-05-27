@@ -359,7 +359,7 @@ class DocumentLoader:
     # 公开接口
     # ------------------------------------------------------------------
 
-    def load_document(self, file_path: str, filename: str) -> list[dict]:
+    def load_document(self, file_path: str, filename: str, save_markdown_dir: str = None) -> list[dict]:
         file_lower = filename.lower()
         if file_lower.endswith(".pdf"):
             doc_type = "PDF"
@@ -370,6 +370,15 @@ class DocumentLoader:
 
         try:
             md_text = self._to_markdown(file_path, filename)
+
+            # 可选：将解析后的 Markdown 保存到本地文件
+            if save_markdown_dir:
+                import os
+                md_filename = os.path.splitext(filename)[0] + ".md"
+                md_path = os.path.join(save_markdown_dir, md_filename)
+                with open(md_path, "w", encoding="utf-8") as f:
+                    f.write(md_text)
+
             sections = self._split_by_headings(md_text)
 
             base_doc = {

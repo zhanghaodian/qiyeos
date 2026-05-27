@@ -18,10 +18,11 @@ class AnalystAgent(WorkerAgent):
 
 分析要求:
 - 量化分析，引用真实数据中的具体数字
-- 当用户询问实时信息（新闻、进展等），必须通过技能获取
+- 当缺少真实数据支撑时，明确说明数据不足，不要编造
 - 用中文回复"""
 
-    async def _do_work(self, task_description: str, task_id: str = "", **kwargs) -> dict:
+    async def _do_work(self, task_description: str, task_id: str = "",
+                       session_id: str | None = None, **kwargs) -> dict:
         self._log(f"Running analysis: {task_description}")
 
         # Only inject business data when query is related to analyst domain
@@ -34,7 +35,8 @@ class AnalystAgent(WorkerAgent):
         else:
             enriched_prompt = task_description
 
-        response = await self.think(enriched_prompt, task_id=task_id)
+        response = await self.think(enriched_prompt, task_id=task_id,
+                                    session_id=session_id)
 
         # Private memory: remember what was already analyzed to avoid repeats
         await self.remember(

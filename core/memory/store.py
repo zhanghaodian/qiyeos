@@ -4,6 +4,7 @@ Memory Store — SQLite-backed persistent storage for the entire Agent OS.
 Tables:
   - memories: agent knowledge (private/shared/global)
   - task_logs: full task execution history
+  - sessions: short-term conversation sessions
   - conversations: LLM conversation history per agent
 """
 
@@ -80,6 +81,21 @@ class MemoryStore:
             CREATE INDEX IF NOT EXISTS idx_task_agent ON task_logs(agent_id);
             CREATE INDEX IF NOT EXISTS idx_task_status ON task_logs(status);
 
+            -- Short-term conversation sessions per agent
+            CREATE TABLE IF NOT EXISTS sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                agent_id TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                metadata TEXT NOT NULL DEFAULT '{}',
+                message_count INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                UNIQUE(agent_id, session_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_sessions_agent ON sessions(agent_id);
+            CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at);
+
             -- LLM conversation history per agent
             CREATE TABLE IF NOT EXISTS conversations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,6 +133,22 @@ class MemoryStore:
         except sqlite3.OperationalError:
             self._conn.execute("ALTER TABLE memories ADD COLUMN embedding BLOB")
             self._conn.commit()
+        # Migration: add session_id column to conversations if missing
+        try:
+            self._conn.execute("SELECT session_id FROM conversations LIMIT 1")
+        except sqlite3.OperationalError:
+            self._conn.execute("ALTER TABLE conversations ADD COLUMN session_id TEXT")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_conv_session ON conversations(session_id)")
+            self._conn.commit()
+        # Migration: add is_summary column to conversations if missing
+        try:
+            self._conn.execute("SELECT is_summary FROM conversations LIMIT 1")
+        except sqlite3.OperationalError:
+            self._conn.execute(
+                "ALTER TABLE conversations ADD COLUMN is_summary INTEGER NOT NULL DEFAULT 0"
+            )
+            self._conn.commit()
+        self._backfill_sessions()
 
     # ── Memory CRUD ──
 
@@ -226,30 +258,223 @@ class MemoryStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    # ── Short-Term Sessions ──
+
+    def _backfill_sessions(self) -> None:
+        rows = self._conn.execute("""
+            SELECT
+                agent_id,
+                session_id,
+                MIN(created_at) AS created_at,
+                MAX(created_at) AS updated_at,
+                COUNT(*) AS message_count
+            FROM conversations
+            WHERE session_id IS NOT NULL AND session_id != ''
+            GROUP BY agent_id, session_id
+        """).fetchall()
+        for row in rows:
+            first_user = self._conn.execute("""
+                SELECT content FROM conversations
+                WHERE agent_id=? AND session_id=? AND role='user'
+                ORDER BY created_at ASC LIMIT 1
+            """, (row["agent_id"], row["session_id"])).fetchone()
+            title = self._make_session_title(first_user["content"] if first_user else "")
+            self._conn.execute("""
+                INSERT INTO sessions (
+                    agent_id, session_id, title, metadata, message_count, created_at, updated_at
+                )
+                VALUES (?, ?, ?, '{}', ?, ?, ?)
+                ON CONFLICT(agent_id, session_id) DO NOTHING
+            """, (
+                row["agent_id"], row["session_id"], title, row["message_count"],
+                row["created_at"], row["updated_at"],
+            ))
+        self._conn.commit()
+
+    def touch_session(self, agent_id: str, session_id: str, role: str = "",
+                      content: str = "") -> None:
+        now = time.time()
+        title = self._make_session_title(content) if role == "user" else ""
+        self._conn.execute("""
+            INSERT INTO sessions (
+                agent_id, session_id, title, metadata, message_count, created_at, updated_at
+            )
+            VALUES (?, ?, ?, '{}', 1, ?, ?)
+            ON CONFLICT(agent_id, session_id) DO UPDATE SET
+                title=CASE
+                    WHEN sessions.title='' AND excluded.title!='' THEN excluded.title
+                    ELSE sessions.title
+                END,
+                message_count=sessions.message_count + 1,
+                updated_at=excluded.updated_at
+        """, (agent_id, session_id, title, now, now))
+        self._conn.commit()
+
+    def create_session(self, agent_id: str, session_id: str, title: str = "",
+                       metadata: dict | None = None) -> dict:
+        now = time.time()
+        self._conn.execute("""
+            INSERT INTO sessions (
+                agent_id, session_id, title, metadata, message_count, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, 0, ?, ?)
+            ON CONFLICT(agent_id, session_id) DO NOTHING
+        """, (
+            agent_id,
+            session_id,
+            self._make_session_title(title),
+            json.dumps(metadata or {}, ensure_ascii=False),
+            now,
+            now,
+        ))
+        self._conn.commit()
+        row = self._conn.execute("""
+            SELECT * FROM sessions WHERE agent_id=? AND session_id=?
+        """, (agent_id, session_id)).fetchone()
+        return self._row_to_session(row)
+
+    def list_sessions(self, agent_id: str | None = None,
+                      limit: int = 100) -> list[dict]:
+        limit = max(1, min(limit, 500))
+        if agent_id:
+            rows = self._conn.execute("""
+                SELECT * FROM sessions
+                WHERE agent_id=?
+                ORDER BY updated_at DESC
+                LIMIT ?
+            """, (agent_id, limit)).fetchall()
+        else:
+            rows = self._conn.execute("""
+                SELECT * FROM sessions
+                ORDER BY updated_at DESC
+                LIMIT ?
+            """, (limit,)).fetchall()
+        return [self._row_to_session(r) for r in rows]
+
+    def get_session_messages(self, agent_id: str, session_id: str,
+                             limit: int = 100) -> list[dict]:
+        limit = max(1, min(limit, 1000))
+        rows = self._conn.execute("""
+            SELECT role, content, created_at FROM conversations
+            WHERE agent_id=? AND session_id=?
+            ORDER BY created_at DESC
+            LIMIT ?
+        """, (agent_id, session_id, limit)).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
+    def delete_session(self, agent_id: str, session_id: str) -> bool:
+        cur = self._conn.execute(
+            "DELETE FROM sessions WHERE agent_id=? AND session_id=?",
+            (agent_id, session_id),
+        )
+        self._conn.execute(
+            "DELETE FROM conversations WHERE agent_id=? AND session_id=?",
+            (agent_id, session_id),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    @staticmethod
+    def _row_to_session(row) -> dict:
+        data = dict(row)
+        try:
+            data["metadata"] = json.loads(data.get("metadata") or "{}")
+        except json.JSONDecodeError:
+            data["metadata"] = {}
+        return data
+
     # ── Conversation History ──
 
     def save_message(self, agent_id: str, role: str, content: str,
-                     task_id: str | None = None) -> None:
+                     task_id: str | None = None,
+                     session_id: str | None = None) -> None:
+        if session_id:
+            self.touch_session(agent_id, session_id, role=role, content=content)
         self._conn.execute("""
-            INSERT INTO conversations (agent_id, role, content, task_id, created_at)
-            VALUES (?, ?, ?, ?, ?)
-        """, (agent_id, role, content, task_id, time.time()))
+            INSERT INTO conversations (agent_id, role, content, task_id, session_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (agent_id, role, content, task_id, session_id, time.time()))
         self._conn.commit()
 
-    def get_conversation(self, agent_id: str, task_id: str | None = None,
+    def get_conversation(self, agent_id: str, session_id: str | None = None,
+                          task_id: str | None = None,
                           limit: int = 20) -> list[dict]:
-        if task_id:
+        if session_id:
             rows = self._conn.execute(
-                "SELECT role, content FROM conversations WHERE agent_id=? AND task_id=? ORDER BY created_at DESC LIMIT ?",
+                "SELECT role, content, COALESCE(is_summary, 0) as is_summary "
+                "FROM conversations WHERE agent_id=? AND session_id=? "
+                "ORDER BY created_at DESC LIMIT ?",
+                (agent_id, session_id, limit)
+            ).fetchall()
+        elif task_id:
+            rows = self._conn.execute(
+                "SELECT role, content, 0 as is_summary FROM conversations "
+                "WHERE agent_id=? AND task_id=? ORDER BY created_at DESC LIMIT ?",
                 (agent_id, task_id, limit)
             ).fetchall()
         else:
             rows = self._conn.execute(
-                "SELECT role, content FROM conversations WHERE agent_id=? ORDER BY created_at DESC LIMIT ?",
+                "SELECT role, content, 0 as is_summary FROM conversations "
+                "WHERE agent_id=? ORDER BY created_at DESC LIMIT ?",
                 (agent_id, limit)
             ).fetchall()
-        # Reverse to chronological order
-        return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+        result = []
+        for r in reversed(rows):
+            if r["is_summary"]:
+                result.append({"role": "user", "content": "【历史对话摘要】\n" + r["content"]})
+                result.append({"role": "assistant", "content": "已了解，我会基于以上历史背景继续协助你。"})
+            else:
+                result.append({"role": r["role"], "content": r["content"]})
+        return result
+
+    # ── Context Compression Helpers ──
+
+    def get_all_session_messages(self, agent_id: str, session_id: str) -> list[dict]:
+        """Return all messages for a session ordered oldest-first (used for token estimation)."""
+        rows = self._conn.execute(
+            "SELECT id, role, content, created_at, COALESCE(is_summary, 0) as is_summary "
+            "FROM conversations WHERE agent_id=? AND session_id=? "
+            "ORDER BY created_at ASC",
+            (agent_id, session_id),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_compressible_messages(self, agent_id: str, session_id: str,
+                                   limit: int) -> list[dict]:
+        """Return the oldest `limit` messages for compression (real + summary rows)."""
+        rows = self._conn.execute(
+            "SELECT id, role, content, created_at, COALESCE(is_summary, 0) as is_summary "
+            "FROM conversations WHERE agent_id=? AND session_id=? "
+            "ORDER BY created_at ASC LIMIT ?",
+            (agent_id, session_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def replace_with_summary(self, agent_id: str, session_id: str,
+                              ids: list[int], summary: str,
+                              summary_ts: float) -> None:
+        """Atomically delete compressed messages and insert a summary row."""
+        if not ids:
+            return
+        placeholders = ",".join("?" * len(ids))
+        with self._conn:
+            self._conn.execute(
+                f"DELETE FROM conversations WHERE id IN ({placeholders})", ids
+            )
+            self._conn.execute(
+                "INSERT INTO conversations "
+                "(agent_id, role, content, task_id, session_id, is_summary, created_at) "
+                "VALUES (?, 'system', ?, NULL, ?, 1, ?)",
+                (agent_id, summary, session_id, summary_ts),
+            )
+
+    @staticmethod
+    def _make_session_title(content: str, max_len: int = 60) -> str:
+        title = " ".join((content or "").strip().split())
+        if len(title) > max_len:
+            title = title[:max_len - 1] + "…"
+        return title
 
     # ── Custom Agents ──
 

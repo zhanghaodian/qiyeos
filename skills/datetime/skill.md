@@ -1,84 +1,17 @@
-# DateTime Skill
+---
+name: datetime
+description: Answer questions about the current date, weekday, and simple date calculations using the current time injected by QiyeOS.
+metadata: {"qiyeos":{"alwaysInclude":true}}
+---
 
-## 概述
+# DateTime
 
-日期时间查询技能，提供当前时间获取、全球时区对比、日期推算等功能。纯本地计算，无需外部 API。
+Use this skill when the user asks about:
 
-## 数据源
+- Current date or weekday.
+- Current local time shown in the system prompt.
+- Simple relative dates such as tomorrow, next week, 30 days later, or 7 days ago.
 
-- **API**: 无（使用 Python 标准库 `datetime`）
-- **认证**: 无需
-- **依赖**: 无外部依赖
+QiyeOS injects the current time into every agent system prompt. Use that injected value as the source of truth.
 
-## 功能
-
-| 功能 | action 参数 | 说明 |
-|------|-------------|------|
-| 当前时间 | `now` | 获取指定时区的当前日期和时间 |
-| 时区对比 | `convert` | 显示全球 10 个主要城市的当前时间 |
-| 日期计算 | `calc` | 计算 N 天前/后的日期 |
-
-## 参数
-
-| 参数名 | 类型 | 必填 | 默认值 | 说明 |
-|--------|------|------|--------|------|
-| `action` | string | 否 | `"now"` | 操作类型：`now` / `convert` / `calc` |
-| `timezone` | string | 否 | `"北京"` | 时区或城市名 |
-| `days` | int | 否 | `0` | 天数偏移（`calc` 模式使用） |
-
-### 支持的时区/城市名
-
-北京、上海、中国、东京、日本、纽约、美东、洛杉矶、美西、伦敦、巴黎、柏林、悉尼、新加坡、迪拜、莫斯科、首尔
-
-## 调用示例
-
-```json
-{"skill": "datetime", "params": {}}
-{"skill": "datetime", "params": {"action": "now", "timezone": "纽约"}}
-{"skill": "datetime", "params": {"action": "convert"}}
-{"skill": "datetime", "params": {"action": "calc", "days": 30}}
-{"skill": "datetime", "params": {"action": "calc", "days": -7, "timezone": "东京"}}
-```
-
-## 返回格式
-
-### 当前时间 (now)
-```
-📅 当前时间 (北京)
-日期: 2026年03月17日 周二
-时间: 18:17:11
-时区: UTC+8
-Unix时间戳: 1773742631
-```
-
-### 时区对比 (convert)
-```
-🌍 全球主要时区时间:
-
-  北京     03-17 18:17 (UTC+8)
-  东京     03-17 19:17 (UTC+9)
-  纽约     03-17 05:17 (UTC-5)
-  伦敦     03-17 10:17 (UTC+0)
-  ...
-```
-
-### 日期计算 (calc)
-```
-📅 日期计算
-今天: 2026年03月17日 周二
-30天后: 2026年04月16日 周四
-```
-
-## 典型触发场景
-
-- "现在几点了"
-- "纽约现在什么时间"
-- "30天后是几号"
-- "全球主要城市现在分别几点"
-- "上周一是几号"
-
-## 注意事项
-
-- 时区偏移使用固定 UTC offset，不处理夏令时变化
-- 未匹配到的城市名默认使用北京时区 (UTC+8)
-- 纯本地计算，零延迟，100% 可用
+If the user asks for precise timezone conversion and the needed timezone information is not present, say that QiyeOS currently only has the injected local time available.

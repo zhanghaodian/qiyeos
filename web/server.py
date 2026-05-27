@@ -8,6 +8,7 @@ Visit: http://localhost:8000
 
 import sys
 import os
+from pathlib import Path
 
 # Ensure project root is on path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +23,7 @@ from config import Config
 from core.llm.client import LLMClient
 from core.memory.store import MemoryStore
 from core.memory.collective import CollectiveMemory
+from core.memory.compressor import ConversationCompressor
 from core.auth.roles import RoleManager
 from core.auth.permissions import PermissionManager
 from core.auth.policy import PolicyEngine
@@ -38,27 +40,12 @@ from agents.knowledge import KnowledgeAgent
 from web.routes import router as api_router, inject
 from web.kb_routes import kb_router, inject_kb
 
-from skills import (
-    SkillRegistry, WeatherSkill,
-    AmapRouteSkill, AmapPOISkill, WebSearchSkill, DateTimeSkill,
-    KnowledgeSearchSkill,
-)
 from core.agent.base import BaseAgent
 from core.memory.retriever import HybridRetriever
+from core.skills.manager import build_default_skill_manager
 
 
 # ── System Bootstrap ──
-
-def _build_skills() -> SkillRegistry:
-    """Register all available skills."""
-    sr = SkillRegistry()
-    sr.register(WeatherSkill())
-    sr.register(AmapRouteSkill())
-    sr.register(AmapPOISkill())
-    sr.register(WebSearchSkill())
-    sr.register(DateTimeSkill())
-    sr.register(KnowledgeSearchSkill())
-    return sr
 
 
 def build_system():
@@ -79,11 +66,15 @@ def build_system():
     bus = MessageBus()
     registry = AgentRegistry()
 
-    # Initialize and inject skills into all agents
-    skill_registry = _build_skills()
-    BaseAgent.set_skill_registry(skill_registry)
-    print(f"[INFO] Registered {len(skill_registry.list_skills())} skills: "
-          f"{', '.join(s.name for s in skill_registry.list_skills())}")
+    # Initialize OpenClaw-style progressive skills
+    skill_manager = build_default_skill_manager(
+        workspace=Path(PROJECT_ROOT),
+        extra_dirs=[Path(p) for p in Config.SKILLS_EXTRA_DIRS],
+    )
+    BaseAgent.set_skill_manager(skill_manager)
+    BaseAgent.set_compressor(ConversationCompressor())
+    skill_snapshot = skill_manager.get_snapshot(agent_id="__startup__")
+    print(f"[INFO] Progressive skills initialized: {len(skill_snapshot.skills)} available")
 
     # Initialize hybrid retriever (BM25 + embedding)
     retriever = HybridRetriever(store, llm)
@@ -219,7 +210,7 @@ def _print_banner():
     {GREEN}▸{RESET} Web UI    {BOLD}http://localhost:8000{RESET}
     {GREEN}▸{RESET} API Docs  {BOLD}http://localhost:8000/api/docs{RESET}
     {GREEN}▸{RESET} Model     {YELLOW}{Config.LLM_MODEL}{RESET}
-    {GREEN}▸{RESET} Skills    {YELLOW}{len(BaseAgent._skill_registry.list_skills()) if BaseAgent._skill_registry else 0} loaded{RESET}
+    {GREEN}▸{RESET} Skills    {YELLOW}{len(BaseAgent._skill_manager.get_snapshot("__banner__").skills) if BaseAgent._skill_manager else 0} available{RESET}
 
     {DIM}Press Ctrl+C to stop{RESET}
 """

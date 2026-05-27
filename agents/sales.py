@@ -20,7 +20,8 @@ class SalesAgent(WorkerAgent):
 - 基于数据驱动，引用真实数据中的具体数字
 - 用中文回复"""
 
-    async def _do_work(self, task_description: str, task_id: str = "", **kwargs) -> dict:
+    async def _do_work(self, task_description: str, task_id: str = "",
+                       session_id: str | None = None, **kwargs) -> dict:
         self._log(f"Processing sales task: {task_description}")
 
         # Only inject business data when query is related to sales domain
@@ -33,7 +34,8 @@ class SalesAgent(WorkerAgent):
         else:
             enriched_prompt = task_description
 
-        response = await self.think(enriched_prompt, task_id=task_id)
+        response = await self.think(enriched_prompt, task_id=task_id,
+                                    session_id=session_id)
 
         # Private memory: remember client interactions and insights
         await self.remember(

@@ -14,10 +14,12 @@ class CustomAgent(WorkerAgent):
         self._description = description
         super().__init__(**kwargs)
 
-    async def _do_work(self, task_description: str, task_id: str = "", **kwargs) -> dict:
+    async def _do_work(self, task_description: str, task_id: str = "",
+                       session_id: str | None = None, **kwargs) -> dict:
         self._log(f"Processing task: {task_description}")
 
-        response = await self.think(task_description, task_id=task_id)
+        response = await self.think(task_description, task_id=task_id,
+                                    session_id=session_id)
         await self.auto_remember(task_description, response)
 
         return {"output": response, "agent": self.agent_id}

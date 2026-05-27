@@ -8,6 +8,7 @@ import uuid
 import httpx
 from fastapi import APIRouter, HTTPException, UploadFile, File, Request
 from fastapi.responses import StreamingResponse
+import json as _json
 from pydantic import BaseModel
 
 from agents.custom import CustomAgent
@@ -33,6 +34,14 @@ AGENT_MAP = {
     "sentiment": "sentiment-001",
     "kb": "kb-001",
 }
+
+
+def _resolve_agent_id(agent_id_or_key: str | None) -> str | None:
+    if not agent_id_or_key:
+        return None
+    if agent_id_or_key == "master":
+        return "master-001"
+    return AGENT_MAP.get(agent_id_or_key, agent_id_or_key)
 
 # ── Prompt generation template ──
 
@@ -121,6 +130,13 @@ def _create_and_register_agent(agent_data: dict, persist: bool = True) -> dict:
 class ChatRequest(BaseModel):
     message: str
     agent: str | None = None
+    session_id: str | None = None
+
+
+class CreateSessionRequest(BaseModel):
+    agent_id: str | None = None
+    session_id: str | None = None
+    title: str | None = None
 
 
 class CreateAgentRequest(BaseModel):
@@ -137,11 +153,222 @@ class GeneratePromptRequest(BaseModel):
     description: str
 
 
+SLASH_HELP_TEXT = """可用命令：
+/help - 查看命令说明
+/status - 查看所有 Agent 状态
+/memory - 查看共享记忆概览
+/messages - 查看最近消息总线事件
+/audit - 查看最近权限审计记录
+/history - 查看最近任务历史
+/compact [agent] - 压缩当前会话上下文；agent 可选：master/cs/sales/analyst/sentiment/kb
+/ask <agent> <问题> - 直接询问指定 Agent，不经过 Master 分派
+
+说明：/jobs、/results、/wait 只适用于 CLI 后台任务追踪器，Web 端没有对应的本地任务队列。"""
+
+
+def _format_time(ts: float | None) -> str:
+    if not ts:
+        return "-"
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+
+
+def _slash_response(
+    reply: str,
+    session_id: str,
+    *,
+    agent: str = "system",
+    agent_id: str = "system",
+    agent_name: str = "系统命令",
+    details: list[dict] | None = None,
+    agents_used: list[str] | None = None,
+    elapsed: float = 0,
+) -> dict:
+    return {
+        "reply": reply,
+        "details": details or [],
+        "agent": agent,
+        "agent_id": agent_id,
+        "agent_name": agent_name,
+        "agents_used": agents_used or [agent_name],
+        "elapsed": elapsed,
+        "subtasks": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "session_id": session_id,
+        "command": True,
+    }
+
+
+def _format_compact_result(agent_name: str, result: dict) -> str:
+    if not result.get("compressed"):
+        return f"未压缩（{agent_name}）：{result.get('skipped_reason', 'unknown')}"
+
+    msg_count = result.get("msg_count", 0)
+    compressed = result.get("compressed_count", 0)
+    kept = max(0, msg_count - compressed)
+    total_tokens = result.get("total_tokens", 0)
+    ratio = (compressed / msg_count * 100) if msg_count else 0
+    return (
+        f"压缩完成（{agent_name}）：共 {msg_count} 条消息，估算约 {total_tokens} tokens；"
+        f"已压缩前 {compressed} 条（{ratio:.0f}%），保留后 {kept} 条原文。"
+    )
+
+
+def _agent_status_text() -> str:
+    lines = ["Agent 状态："]
+    for agent in _registry.list_agents():
+        info = agent.get_status_info()
+        lines.append(
+            f"- {info['name']} ({info['agent_id']}): "
+            f"{info['status']}，role={info['role']}，"
+            f"active={info['active_tasks']}，total={info['total_tasks']}"
+        )
+    return "\n".join(lines)
+
+
+def _memory_text() -> str:
+    entries = _store.query_shared()
+    if not entries:
+        return "共享记忆池为空。"
+    lines = [f"共享记忆：{len(entries)} 条"]
+    for entry in entries[-20:]:
+        lines.append(
+            f"- [{entry.agent_id}] {entry.key}: {entry.value[:160]}"
+        )
+    return "\n".join(lines)
+
+
+def _messages_text() -> str:
+    history = _bus.get_history(limit=20)
+    if not history:
+        return "消息总线暂无历史事件。"
+    lines = ["最近消息总线事件："]
+    for msg in history:
+        lines.append(
+            f"- {_format_time(msg.timestamp)} {msg.sender_id} -> {msg.receiver_id} "
+            f"{msg.msg_type.value}: {str(msg.payload)[:160]}"
+        )
+    return "\n".join(lines)
+
+
+def _audit_text() -> str:
+    logs = _permissions.get_audit_log(limit=20)
+    if not logs:
+        return "暂无权限审计记录。"
+    lines = ["最近权限审计："]
+    for item in logs:
+        status = "允许" if item.granted else "拒绝"
+        lines.append(
+            f"- {_format_time(item.timestamp)} [{status}] {item.agent_id} "
+            f"{item.action} {item.permission}: {item.reason}"
+        )
+    return "\n".join(lines)
+
+
+def _history_text() -> str:
+    tasks = _store.get_task_history(limit=20)
+    if not tasks:
+        return "暂无任务历史。"
+    lines = ["最近任务历史："]
+    for task in tasks:
+        lines.append(
+            f"- {_format_time(task.get('started_at'))} [{task.get('status')}] "
+            f"{task.get('agent_id')} {task.get('description', '')[:120]}"
+        )
+    return "\n".join(lines)
+
+
+async def _handle_slash_command(req: ChatRequest, session_id: str) -> dict | None:
+    text = (req.message or "").strip()
+    if not text.startswith("/"):
+        return None
+
+    start = time.time()
+    command, _, arg = text.partition(" ")
+    command = command.lower()
+    arg = arg.strip()
+
+    if command in {"/quit", "/exit", "/q"}:
+        return _slash_response(
+            "Web 端不支持通过聊天框退出服务；如需停止后端，请在终端中停止 uvicorn。",
+            session_id,
+            elapsed=round(time.time() - start, 1),
+        )
+    if command == "/help":
+        return _slash_response(SLASH_HELP_TEXT, session_id, elapsed=round(time.time() - start, 1))
+    if command == "/status":
+        return _slash_response(_agent_status_text(), session_id, elapsed=round(time.time() - start, 1))
+    if command == "/memory":
+        return _slash_response(_memory_text(), session_id, elapsed=round(time.time() - start, 1))
+    if command == "/messages":
+        return _slash_response(_messages_text(), session_id, elapsed=round(time.time() - start, 1))
+    if command == "/audit":
+        return _slash_response(_audit_text(), session_id, elapsed=round(time.time() - start, 1))
+    if command == "/history":
+        return _slash_response(_history_text(), session_id, elapsed=round(time.time() - start, 1))
+    if command in {"/jobs", "/results", "/wait"}:
+        return _slash_response(
+            f"{command} 是 CLI 后台任务追踪器命令；Web 端请使用任务历史、状态面板或普通聊天结果查看进度。",
+            session_id,
+            elapsed=round(time.time() - start, 1),
+        )
+    if command == "/compact":
+        compressor = getattr(_master, "_compressor", None)
+        if not compressor:
+            reply = "上下文压缩未启用。"
+        else:
+            target_key = arg or (req.agent or "master")
+            target_agent_id = _resolve_agent_id(target_key) or target_key
+            agent = _registry.get(target_agent_id)
+            if not agent:
+                known = ", ".join(["master", *AGENT_MAP.keys()])
+                reply = f"未知 Agent：{target_key}。可用：{known}"
+            else:
+                result = await compressor.compress_if_needed(
+                    target_agent_id,
+                    session_id,
+                    _store,
+                    _llm,
+                    force=True,
+                )
+                reply = _format_compact_result(agent.name, result)
+        return _slash_response(reply, session_id, elapsed=round(time.time() - start, 1))
+    if command == "/ask":
+        parts = arg.split(" ", 1)
+        if len(parts) < 2:
+            reply = "用法：/ask <agent> <问题>。可用 agent：cs/sales/analyst/sentiment/kb/master"
+            return _slash_response(reply, session_id, elapsed=round(time.time() - start, 1))
+        target_key, question = parts
+        target_agent_id = _resolve_agent_id(target_key) or target_key
+        agent = _registry.get(target_agent_id)
+        if not agent:
+            reply = f"未知 Agent：{target_key}。可用：cs/sales/analyst/sentiment/kb/master"
+            return _slash_response(reply, session_id, elapsed=round(time.time() - start, 1))
+        result = await agent.execute(question, session_id=session_id)
+        reply = result.get("summary") or result.get("output") or str(result)
+        return _slash_response(
+            reply,
+            session_id,
+            agent=target_key,
+            agent_id=target_agent_id,
+            agent_name=agent.name,
+            agents_used=[agent.name],
+            elapsed=round(time.time() - start, 1),
+        )
+
+    return _slash_response(
+        f"未知命令：{command}。输入 /help 查看可用命令。",
+        session_id,
+        elapsed=round(time.time() - start, 1),
+    )
+
+
 # ── Chat ──
 
 @router.post("/chat")
 async def chat(req: ChatRequest):
     start = time.time()
+    session_id = req.session_id or f"sess_{req.agent or 'master'}_{uuid.uuid4().hex[:12]}"
     _chat_history.append({
         "role": "user",
         "content": req.message,
@@ -151,12 +378,23 @@ async def chat(req: ChatRequest):
     })
 
     try:
-        if req.agent and req.agent in AGENT_MAP:
-            agent_id = AGENT_MAP[req.agent]
+        command_result = await _handle_slash_command(req, session_id)
+        if command_result is not None:
+            _chat_history.append({
+                "role": "assistant",
+                "content": command_result["reply"],
+                "agent_id": command_result["agent_id"],
+                "agent_name": command_result["agent_name"],
+                "time": time.time(),
+            })
+            return command_result
+
+        if req.agent:
+            agent_id = _resolve_agent_id(req.agent)
             agent = _registry.get(agent_id)
             if not agent:
                 raise HTTPException(404, f"Agent {req.agent} not found")
-            result = await agent.execute(req.message)
+            result = await agent.execute(req.message, session_id=session_id)
             reply = result.get("output", str(result))
             subtasks = 0
             agents_used = [agent.name]
@@ -180,9 +418,10 @@ async def chat(req: ChatRequest):
                 "subtasks": subtasks,
                 "succeeded": 0,
                 "failed": 0,
+                "session_id": session_id,
             }
         else:
-            result = await _master.execute(req.message)
+            result = await _master.execute(req.message, session_id=session_id)
             reply = result.get("summary", "")
             details = []
             agents_used = []
@@ -213,6 +452,7 @@ async def chat(req: ChatRequest):
                 "subtasks": subtasks,
                 "succeeded": result.get("succeeded", 0),
                 "failed": result.get("failed", 0),
+                "session_id": session_id,
             }
 
     except Exception as e:
@@ -220,9 +460,125 @@ async def chat(req: ChatRequest):
         raise HTTPException(500, detail={"error": str(e), "elapsed": elapsed})
 
 
+@router.post("/chat/stream")
+async def chat_stream(req: ChatRequest):
+    session_id = req.session_id or f"sess_{req.agent or 'master'}_{uuid.uuid4().hex[:12]}"
+
+    async def event_generator():
+        def sse(type_: str, data) -> str:
+            if isinstance(data, str):
+                payload = {"type": type_, "content": data}
+            else:
+                payload = {"type": type_, **data}
+            return f"data: {_json.dumps(payload, ensure_ascii=False)}\n\n"
+
+        try:
+            command_result = await _handle_slash_command(req, session_id)
+            if command_result is not None:
+                yield sse("token", command_result["reply"])
+                yield sse("meta", {
+                    "elapsed": command_result.get("elapsed", 0),
+                    "subtasks": 0,
+                    "agents_used": command_result.get("agents_used", []),
+                    "session_id": session_id,
+                    "command": True,
+                })
+                yield "data: [DONE]\n\n"
+                return
+
+            if req.agent:
+                agent_id = _resolve_agent_id(req.agent)
+                agent = _registry.get(agent_id)
+                if not agent:
+                    yield sse("error", f"Agent {req.agent} not found")
+                    yield "data: [DONE]\n\n"
+                    return
+                import time as _t
+                start = _t.time()
+                async for token in agent.execute_stream(req.message, session_id=session_id):
+                    yield sse("token", token)
+                elapsed = round(_t.time() - start, 1)
+                yield sse("meta", {"elapsed": elapsed, "subtasks": 0,
+                                   "agents_used": [agent.name],
+                                   "session_id": session_id})
+                yield "data: [DONE]\n\n"
+            else:
+                async for chunk in _master.execute_stream(req.message, session_id=session_id):
+                    # inject session_id into meta if not present
+                    if chunk.startswith("data: {") and '"type": "meta"' in chunk:
+                        try:
+                            obj = _json.loads(chunk[6:].strip())
+                            obj.setdefault("session_id", session_id)
+                            yield f"data: {_json.dumps(obj, ensure_ascii=False)}\n\n"
+                            continue
+                        except Exception:
+                            pass
+                    yield chunk
+        except Exception as e:
+            yield sse("error", str(e))
+            yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @router.get("/chat/history")
 async def get_chat_history():
     return _chat_history[-100:]
+
+
+# ── Sessions ──
+
+@router.get("/sessions")
+async def list_sessions(agent_id: str | None = None, limit: int = 100):
+    resolved_agent_id = _resolve_agent_id(agent_id)
+    return _store.list_sessions(agent_id=resolved_agent_id, limit=limit)
+
+
+@router.post("/sessions")
+async def create_session(req: CreateSessionRequest):
+    resolved_agent_id = _resolve_agent_id(req.agent_id) or "master-001"
+    session_key = req.agent_id or "master"
+    session_id = req.session_id or f"sess_{session_key}_{uuid.uuid4().hex[:12]}"
+    return _store.create_session(
+        resolved_agent_id,
+        session_id,
+        title=req.title or "",
+        metadata={},
+    )
+
+
+@router.get("/sessions/{agent_id}/{session_id}")
+async def get_session(agent_id: str, session_id: str, limit: int = 100):
+    resolved_agent_id = _resolve_agent_id(agent_id) or agent_id
+    sessions = _store.list_sessions(agent_id=resolved_agent_id, limit=500)
+    session = next((s for s in sessions if s["session_id"] == session_id), None)
+    if not session:
+        raise HTTPException(404, "Session not found")
+    return {
+        "session": session,
+        "messages": _store.get_session_messages(
+            resolved_agent_id,
+            session_id,
+            limit=limit,
+        ),
+    }
+
+
+@router.delete("/sessions/{agent_id}/{session_id}")
+async def delete_session(agent_id: str, session_id: str):
+    resolved_agent_id = _resolve_agent_id(agent_id) or agent_id
+    deleted = _store.delete_session(resolved_agent_id, session_id)
+    if not deleted:
+        raise HTTPException(404, "Session not found")
+    return {"message": "Session deleted", "agent_id": resolved_agent_id, "session_id": session_id}
 
 
 # ── Agents ──
@@ -395,15 +751,15 @@ async def get_roles():
     }
 
 
-# ── Skills ──
-
 @router.get("/skills")
 async def get_skills():
     from core.agent.base import BaseAgent
-    sr = BaseAgent._skill_registry
-    if not sr:
+
+    manager = BaseAgent._skill_manager
+    if not manager:
         return []
-    return sr.get_skills_info()
+    snapshot = manager.get_snapshot(agent_id="__api__")
+    return manager.public_info(snapshot)
 
 
 async def _generate_system_prompt(name: str, role_name: str, description: str) -> str:

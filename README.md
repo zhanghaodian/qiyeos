@@ -2,7 +2,7 @@
 
 > Enterprise-grade Multi-Agent Operating System with Built-in Knowledge Base
 
-QiyeOS 是一个**真实可运行的**多智能体操作系统，集成真实 LLM API、SQLite 持久化数据库、BM25+向量混合检索记忆、技能调用系统、**内置知识库问答系统（RAG）** 和 Web 可视化界面。系统通过主 Agent (LLM) 智能路由和规划 + 子 Agent (LLM) 并行执行的架构，实现了企业中多个 AI 岗位协同工作的全流程。
+QiyeOS 是一个**真实可运行的**多智能体操作系统，集成真实 LLM API、SQLite 持久化数据库、BM25+向量混合检索记忆、**内置知识库问答系统（RAG）** 和 Web 可视化界面。系统通过主 Agent (LLM) 智能路由和规划 + 子 Agent (LLM) 并行执行的架构，实现了企业中多个 AI 岗位协同工作的全流程。
 
 ---
 
@@ -14,13 +14,13 @@ QiyeOS 是一个**真实可运行的**多智能体操作系统，集成真实 LL
 | **SQLite 持久化** | 记忆、任务日志、LLM 对话历史、向量嵌入全部持久化，重启不丢失 |
 | **BM25+向量混合检索** | 共享记忆使用 BM25 关键词匹配 + Embedding 余弦相似度加权检索 |
 | **内置知识库系统** | 完整 RAG 管线（文档解析→三级分块→混合检索→Auto-merge→重排→流式回答），无需外部服务 |
-| **技能调用系统** | Agent 可调用 Web 搜索、天气查询、路线规划等外部技能获取实时信息 |
+| **渐进式技能加载** | 兼容 OpenClaw 风格 `SKILL.md`，先注入精简列表，需要时再读取完整说明 |
 | **智能路由** | Master Agent 自动区分闲聊/信息查询/业务任务，按需调度 |
 | **群体记忆机制** | Agent 间通过发布-订阅模式共享知识，LLM 自动决策是否写入共享记忆 |
 | **RBAC 权限控制** | 25 种细粒度权限 + 6 种预设角色 + 策略引擎（限流/数据域隔离）+ 审计日志 |
 | **多智能体协作** | 主 Agent 用 LLM 分解任务 → 子 Agent 并行执行 → LLM 汇总结果 |
 | **Web 可视化界面** | Vue 3 SPA 界面，支持 Agent 独立对话、知识库问答、仪表盘监控、Agent 创建管理 |
-| **反幻觉机制** | 多层防护：领域相关性检测、技能调用强制规则、失败时禁止编造 |
+| **反幻觉机制** | 多层防护：领域相关性检测、通用防编造规则、当前时间注入 |
 
 ---
 
@@ -49,9 +49,6 @@ LLM_MODEL=qwen-plus
 
 # Embedding（与 LLM 共用 API Key）
 EMBEDDING_MODEL=text-embedding-v3
-
-# Tavily 搜索 API（用于 web_search 技能）
-TAVILY_API_KEY=tvly-your-key
 
 # 数据库
 DB_PATH=qiyeos.db
@@ -211,49 +208,35 @@ DELETE /api/kb/sessions/{user_id}/{session_id}  # 删除会话
 GET    /api/kb/documents             # 列出已上传文档
 POST   /api/kb/documents/upload      # 上传文档（PDF/Word）
 DELETE /api/kb/documents/{filename}  # 删除文档
-POST   /api/kb/retrieve              # 纯检索接口（供 skill 调用）
+POST   /api/kb/retrieve              # 纯检索接口
 ```
 
+## 技能系统
+
+QiyeOS 使用 OpenClaw 风格的渐进式技能加载：每个技能是一个包含 `SKILL.md` 的目录。启动或新会话时只加载 frontmatter 中的 `name`、`description` 和位置，注入到系统提示词；当模型需要完整说明时，通过内置 `read_skill` 工具读取对应 `SKILL.md`。
+
+加载优先级从高到低：
+
+1. `<workspace>/skills`
+2. `<workspace>/.agents/skills`
+3. `~/.agents/skills`
+4. `~/.qiyeos/skills`
+5. `<workspace>/bundled_skills`
+6. `SKILLS_EXTRA_DIRS` 配置的目录
+
+技能格式：
+
+```markdown
+---
+name: my_skill
+description: When and why the agent should use this skill.
+metadata: {"qiyeos":{"requires":{"env":["OPTIONAL_ENV"]}}}
 ---
 
-## 技能系统 (Skills)
+# My Skill
 
-Agent 通过 `[SKILL_CALL]` 格式调用外部技能获取实时信息。LLM 自动识别用户意图并选择合适的技能。
-
-| 技能 | 名称 | 说明 | 数据源 |
-|------|------|------|--------|
-| 🔍 Web 搜索 | `web_search` | 新闻、热点、知识搜索，支持 `topic=news/general` | Tavily Search API |
-| 🌤️ 天气查询 | `weather` | 全球城市实时天气和3天预报，支持中文城市名 | Open-Meteo (免费) |
-| 🗺️ 路线规划 | `amap_route` | 驾车/步行/公交路线规划 | 高德地图 API |
-| 📍 POI 搜索 | `amap_poi` | 周边地点、餐厅、商场搜索 | 高德地图 API |
-| 🕐 时间查询 | `datetime` | 当前日期时间、时区转换 | 系统时钟 |
-| 📚 知识库检索 | `rag_knowledge` | 从企业内部文档检索相关内容 | 本地 Milvus |
-
-### 技能调用流程
-
+Tell the agent exactly what to do and which existing tools or workflows to use.
 ```
-用户: "今天AI领域有什么新闻？"
-  ↓
-LLM 识别意图 → 生成 [SKILL_CALL]
-  ↓
-系统执行 web_search(query="AI latest news today", topic="news", days=1)
-  ↓
-Tavily API 返回搜索结果
-  ↓
-LLM 基于搜索结果组织中文回答
-```
-
-### 技能配置
-
-| 技能 | 环境变量 | 获取方式 |
-|------|----------|---------|
-| web_search | `TAVILY_API_KEY` | https://app.tavily.com (免费 1000次/月) |
-| weather | 无需配置 | Open-Meteo 免费 API |
-| amap_route / amap_poi | `AMAP_API_KEY` | 高德开放平台 |
-| datetime | 无需配置 | 系统内置 |
-| rag_knowledge | 需要 Milvus 运行 | 本地部署 |
-
----
 
 ## 记忆系统
 
@@ -296,8 +279,7 @@ Master Agent 使用 LLM 进行三层路由：
 用户输入
   ↓
 路由判断 (LLM)
-  ├─ "chat" → Master 直接回答（闲聊、查天气、查新闻、简单问答）
-  │             └─ 可调用技能获取实时信息
+  ├─ "chat" → Master 直接回答（闲聊、通用信息查询、简单问答）
   └─ "task" → 任务分解 → 分派给专业 Agent 并行执行 → LLM 汇总
                 └─ 适用于：业务分析、数据报告、跨部门协作
 ```
@@ -307,10 +289,8 @@ Master Agent 使用 LLM 进行三层路由：
 系统多层防护，防止 LLM 编造信息：
 
 1. **领域相关性检测** (`is_domain_relevant`): 只有匹配领域关键词时才注入业务数据
-2. **技能调用强制规则**: 新闻/天气等实时信息必须调技能，不能自行回答
-3. **失败反馈**: 技能调用失败时明确告知 LLM "不要编造"
-4. **通用规则注入**: 所有 Agent 的 system prompt 中统一注入禁止编造规则
-5. **当前时间注入**: 自动注入真实日期时间，防止日期幻觉
+2. **通用规则注入**: 所有 Agent 的 system prompt 中统一注入禁止编造规则
+3. **当前时间注入**: 自动注入真实日期时间，防止日期幻觉
 
 ---
 
@@ -339,19 +319,18 @@ Master Agent 使用 LLM 进行三层路由：
       │    │ AI 客服 💬│ │ AI 销售 💰│ │ AI 分析 📊│  ...更多         │
       │    └───────────┘ └──────────┘ └───────────┘                  │
       └────────────────────────────────────────────────────────────┘
-                    │                │                │
-      ┌─────────────▼──────┐  ┌─────▼──────────┐  ┌──▼──────────────┐
-      │   技能系统 (Skills) │  │  记忆系统       │  │  知识库 (RAG)   │
-      │ web_search│weather │  │ SQLite + BM25  │  │ LanGraph 状态机 │
-      │ amap_route│datetime│  │ + Embedding    │  │ Milvus 混合检索 │
-      │ rag_knowledge       │  │                │  │ Auto-merge      │
-      └────────────────────┘  └────────────────┘  └─────────────────┘
-                    │                │                │
-      ┌─────────────▼────┐  ┌───────▼────────┐  ┌───▼──────────────┐
-      │ 外部 API          │  │  LLM API       │  │  Milvus          │
-      │ Tavily/Open-      │  │ Qwen/DeepSeek/ │  │  向量数据库      │
-      │ Meteo/高德        │  │ OpenAI/本地    │  │  (Docker)        │
-      └───────────────────┘  └────────────────┘  └──────────────────┘
+                    │                │
+      ┌─────────────▼──────┐  ┌─────▼──────────┐
+      │  记忆系统           │  │  知识库 (RAG)   │
+      │ SQLite + BM25      │  │ LanGraph 状态机 │
+      │ + Embedding        │  │ Milvus 混合检索 │
+      └────────────────────┘  └─────────────────┘
+                    │                │
+      ┌─────────────▼────┐  ┌───────▼────────┐
+      │  LLM API          │  │  Milvus        │
+      │ Qwen/DeepSeek/    │  │  向量数据库    │
+      │ OpenAI/本地       │  │  (Docker)      │
+      └───────────────────┘  └────────────────┘
 ```
 
 ---
@@ -380,10 +359,14 @@ qiyeos/
 │   │   └── policy.py              #   限流 + 数据域隔离
 │   │
 │   ├── agent/
-│   │   ├── base.py                #   BaseAgent (LLM + 记忆 + 技能 + 消息)
+│   │   ├── base.py                #   BaseAgent (LLM + 记忆 + 消息)
 │   │   ├── master.py              #   MasterAgent (路由 + 规划 + 调度 + 聚合)
 │   │   ├── worker.py              #   WorkerAgent (LLM执行)
 │   │   └── registry.py            #   Agent 注册中心
+│   │
+│   ├── skills/
+│   │   ├── loader.py              #   SKILL.md 发现、解析、优先级和 gating
+│   │   └── manager.py             #   session 快照 + read_skill/list_skills 工具
 │   │
 │   └── messaging/
 │       ├── bus.py                  #   异步消息总线
@@ -410,15 +393,11 @@ qiyeos/
 │   ├── tools.py                   #   search_knowledge_base LangChain 工具
 │   └── agent.py                   #   LangChain Agent + 会话存储
 │
-├── skills/                        # 技能系统
-│   ├── base.py                    #   BaseSkill 接口
-│   ├── registry.py                #   技能注册 + LLM prompt 注入 + 调用解析
-│   ├── web_search/                #   Web 搜索 (Tavily API)
-│   ├── weather/                   #   天气查询 (Open-Meteo)
-│   ├── amap_route/                #   路线规划 (高德)
-│   ├── amap_poi/                  #   POI 搜索 (高德)
-│   ├── datetime/                  #   日期时间
-│   └── rag_knowledge/             #   知识库检索（调用本地 RAG 管线）
+├── skills/                        # 工作区技能（OpenClaw 风格 SKILL.md）
+│   ├── datetime/
+│   │   └── SKILL.md
+│   └── qiyeos_knowledge/
+│       └── SKILL.md
 │
 ├── data/
 │   ├── loader.py                  #   业务数据加载 + 领域相关性检测
@@ -538,23 +517,22 @@ class MyAgent(WorkerAgent):
 
 ### 添加新技能
 
-```python
-# skills/my_skill/__init__.py
-from skills.base import BaseSkill
-
-class MySkill(BaseSkill):
-    name = "my_skill"
-    description = "技能描述（LLM 根据此描述决定何时调用）"
-    parameters = [
-        {"name": "query", "description": "参数说明", "required": True},
-    ]
-
-    async def execute(self, query: str = "", **kwargs) -> str:
-        # 调用外部 API 或执行逻辑
-        return "结果文本（返回给 LLM 进行组织回答）"
+```bash
+mkdir -p skills/my_skill
 ```
 
-在 `web/server.py` 的 `_build_skills()` 中注册即可。
+```markdown
+---
+name: my_skill
+description: 一句话说明这个技能什么时候应该被使用
+---
+
+# My Skill
+
+这里写完整操作说明。模型只会在需要时通过 `read_skill` 读取这部分内容。
+```
+
+启动新的对话会话后，QiyeOS 会重新创建技能快照并加载新技能。
 
 ### 扩展知识库 RAG 配置
 

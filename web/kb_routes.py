@@ -190,7 +190,7 @@ async def upload_document(file: UploadFile = File(...)):
             f.write(content)
 
         try:
-            new_docs = _loader.load_document(str(file_path), filename)
+            new_docs = _loader.load_document(str(file_path), filename, save_markdown_dir=str(_upload_dir))
         except Exception as doc_err:
             raise HTTPException(status_code=500, detail=f"文档处理失败: {doc_err}")
 
@@ -236,7 +236,7 @@ async def delete_document(filename: str):
         raise HTTPException(status_code=500, detail=f"删除文档失败: {str(e)}")
 
 
-# ── 纯检索接口（供 skill 直接调用）──────────────────────────────────
+# ── 纯检索接口 ──────────────────────────────────
 
 @kb_router.post("/retrieve")
 async def retrieve_endpoint(request: RetrieveRequest):

@@ -23,16 +23,27 @@ class KnowledgeAgent(WorkerAgent):
 - 如果知识库中没有相关内容，明确说明"知识库中暂无该信息"
 - 用中文回复，语言清晰专业"""
 
-    async def _do_work(self, task_description: str, task_id: str = "", **kwargs) -> dict:
+    async def _do_work(self, task_description: str, task_id: str = "",
+                       session_id: str | None = None, **kwargs) -> dict:
         self._log(f"Knowledge query: {task_description}")
 
-        # 调用 knowledge_search skill 检索文档
         retrieved_context = ""
-        skill_registry = self.__class__._skill_registry
-        if skill_registry:
-            skill = skill_registry.get("knowledge_search")
-            if skill:
-                retrieved_context = await skill.execute(query=task_description)
+        try:
+            from knowledge.rag_pipeline import run_rag_graph
+            result = run_rag_graph(task_description)
+            docs = result.get("docs", []) if isinstance(result, dict) else []
+            if docs:
+                chunks = []
+                for i, doc in enumerate(docs, 1):
+                    source = doc.get("filename", "未知文件")
+                    page = doc.get("page_number", "N/A")
+                    text = (doc.get("text") or "").strip()
+                    chunks.append(f"[{i}] 来源: {source}（第{page}页）\n{text}")
+                retrieved_context = "【知识库检索结果】\n\n" + "\n\n---\n\n".join(chunks)
+            else:
+                retrieved_context = "知识库中未找到与该问题相关的内容。"
+        except Exception as e:
+            retrieved_context = f"知识库检索失败: {e}"
 
         # 构建带检索结果的 prompt
         if retrieved_context and "未找到" not in retrieved_context and "失败" not in retrieved_context and "无法连接" not in retrieved_context:
@@ -49,7 +60,8 @@ class KnowledgeAgent(WorkerAgent):
                 "请如实告知用户知识库中没有相关内容。"
             )
 
-        response = await self.think(enriched_prompt, task_id=task_id)
+        response = await self.think(enriched_prompt, task_id=task_id,
+                                    session_id=session_id)
 
         await self.remember(
             key=f"kb_query_{self._task_counter}",

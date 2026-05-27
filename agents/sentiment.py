@@ -21,7 +21,8 @@ class SentimentAgent(WorkerAgent):
 - 区分正面、负面、中性舆情
 - 用中文回复"""
 
-    async def _do_work(self, task_description: str, task_id: str = "", **kwargs) -> dict:
+    async def _do_work(self, task_description: str, task_id: str = "",
+                       session_id: str | None = None, **kwargs) -> dict:
         self._log(f"Monitoring sentiment: {task_description}")
 
         # Only inject sentiment data when query is related to sentiment domain
@@ -34,7 +35,8 @@ class SentimentAgent(WorkerAgent):
         else:
             enriched_prompt = task_description
 
-        response = await self.think(enriched_prompt, task_id=task_id)
+        response = await self.think(enriched_prompt, task_id=task_id,
+                                    session_id=session_id)
 
         # Private memory: remember monitored topics to avoid duplicate alerts
         await self.remember(

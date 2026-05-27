@@ -21,7 +21,8 @@ class CustomerServiceAgent(WorkerAgent):
 - 基于提供的真实数据回复，引用具体的工单编号、客户名称等
 - 用中文回复"""
 
-    async def _do_work(self, task_description: str, task_id: str = "", **kwargs) -> dict:
+    async def _do_work(self, task_description: str, task_id: str = "",
+                       session_id: str | None = None, **kwargs) -> dict:
         self._log(f"Processing customer request: {task_description}")
 
         # Only inject business data when query is related to customer service domain
@@ -34,7 +35,8 @@ class CustomerServiceAgent(WorkerAgent):
         else:
             enriched_prompt = task_description
 
-        response = await self.think(enriched_prompt, task_id=task_id)
+        response = await self.think(enriched_prompt, task_id=task_id,
+                                    session_id=session_id)
 
         # Private memory: remember own work context for continuity
         await self.remember(

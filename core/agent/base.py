@@ -10,6 +10,8 @@ Every agent has:
 - Persistent task and conversation history
 """
 
+import json
+import shlex
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -55,7 +57,7 @@ MEMORY_DECISION_PROMPT = """你刚完成了一个任务。请严格判断结果�
 不要共享（should_share: false）:
 - 闲聊、通用知识、打招呼、问天气
 - 对单个用户的简单回答（如"你的退款预计3天到账"）
-- 新闻摘要、外部信息搬运（技能返回的结果不需要存）
+- 新闻摘要、外部信息搬运
 - 执行计划、中间步骤、调度日志
 - 没有具体数据支撑的笼统建议
 
@@ -85,17 +87,22 @@ class BaseAgent:
 
     SYSTEM_PROMPT: str = "You are a helpful AI agent."
 
-    # Shared registries — set once at startup via class methods
-    _skill_registry = None
-    _retriever = None  # HybridRetriever instance
-
-    @classmethod
-    def set_skill_registry(cls, registry) -> None:
-        cls._skill_registry = registry
+    # Shared services — set once at startup via class methods
+    _retriever = None      # HybridRetriever instance
+    _skill_manager = None
+    _compressor = None     # ConversationCompressor instance
 
     @classmethod
     def set_retriever(cls, retriever) -> None:
         cls._retriever = retriever
+
+    @classmethod
+    def set_skill_manager(cls, manager) -> None:
+        cls._skill_manager = manager
+
+    @classmethod
+    def set_compressor(cls, compressor) -> None:
+        cls._compressor = compressor
 
     def __init__(
         self,
@@ -131,16 +138,35 @@ class BaseAgent:
 
     # ── LLM ──
 
-    MAX_SKILL_ROUNDS = 3  # prevent infinite skill-call loops
+    MAX_SKILL_TOOL_ROUNDS = 4
+    FRESH_WEB_SEARCH_TERMS = (
+        "联网", "搜索", "查一下", "查找", "检索", "新闻", "最新", "今天",
+        "实时", "进展", "动态", "近况", "recent", "latest", "today",
+        "news", "search", "web",
+    )
+    FRESH_WEB_EXCLUDE_TERMS = ("天气", "几点", "日期", "星期几")
 
     async def think(self, prompt: str, task_id: str | None = None,
+                    session_id: str | None = None,
                     temperature: float = 0.7) -> str:
-        """Call LLM with smart memory injection and skill calling support."""
+        """Call LLM with smart memory injection."""
+        if session_id and self._compressor:
+            await self._compressor.compress_if_needed(
+                self.agent_id, session_id, self._memory_store, self._llm
+            )
+        needs_fresh_web = self._needs_fresh_web_search(prompt)
         history = []
-        if task_id:
-            history = self._memory_store.get_conversation(self.agent_id, task_id, limit=10)
+        if needs_fresh_web:
+            # Freshness-sensitive answers should not be anchored by stale session turns.
+            history = []
+        elif session_id:
+            history = self._memory_store.get_conversation(
+                self.agent_id, session_id=session_id, limit=20)
+        elif task_id:
+            history = self._memory_store.get_conversation(
+                self.agent_id, task_id=task_id, limit=10)
 
-        # Build system prompt with memory + skills + current date + response rules
+        # Build system prompt with memory + current date + response rules
         now = datetime.now()
         system = self.SYSTEM_PROMPT + f"\n\n当前时间: {now.strftime('%Y-%m-%d %H:%M')}（{['星期一','星期二','星期三','星期四','星期五','星期六','星期日'][now.weekday()]}）"
         system += """
@@ -155,61 +181,341 @@ class BaseAgent:
         if memory_context:
             system += "\n\n" + memory_context
 
-        # Inject available skills into system prompt
-        if self._skill_registry:
-            skill_block = self._skill_registry.get_prompt_block()
-            if skill_block:
-                system += "\n\n" + skill_block
+        skill_snapshot = None
+        skill_tools = []
+        if self._skill_manager:
+            skill_snapshot = self._skill_manager.get_snapshot(
+                agent_id=self.agent_id,
+                session_id=session_id or task_id,
+            )
+            skill_prompt = self._skill_manager.prompt_block(skill_snapshot)
+            if skill_prompt:
+                system += "\n\n" + skill_prompt
+                skill_tools = self._skill_manager.tools_schema(skill_snapshot)
 
-        self._memory_store.save_message(self.agent_id, "user", prompt, task_id)
+            fresh_result = await self._fresh_web_search_context(prompt, skill_snapshot)
+            if fresh_result:
+                system += "\n\n" + fresh_result
 
-        # LLM call with skill-calling loop
-        response = await self._llm.chat(
-            user_message=prompt,
-            system_prompt=system,
-            history=history,
-            temperature=temperature,
-            agent_id=self.agent_id,
-        )
+        self._memory_store.save_message(self.agent_id, "user", prompt,
+                                        task_id=task_id, session_id=session_id)
 
-        # Check if LLM wants to call a skill (up to MAX_SKILL_ROUNDS)
-        for _ in range(self.MAX_SKILL_ROUNDS):
-            if not self._skill_registry:
-                break
-            call = self._skill_registry.parse_skill_call(response)
-            if not call:
-                break
-
-            skill_name = call["skill"]
-            params = call["params"]
-            self._log(f"Skill call: {skill_name}({params})")
-
-            skill_result = await self._skill_registry.execute(skill_name, params)
-            self._log(f"Skill result: {skill_result[:100]}...")
-
-            # Feed skill result back to LLM for final answer
-            is_error = skill_result.startswith("[错误]") or "暂时无法" in skill_result or "暂未获取" in skill_result or "请稍后重试" in skill_result
-            if is_error:
-                skill_msg = (
-                    f"[技能 {skill_name} 调用失败]\n{skill_result}\n\n"
-                    f"技能未能获取到数据。请如实告知用户当前无法获取该信息，不要编造任何内容。"
-                    f"你可以建议用户稍后重试，或尝试调用其他技能（如 web_search）获取相关信息。"
+        if skill_tools and skill_snapshot:
+            try:
+                response = await self._chat_with_skill_tools(
+                    user_message=prompt,
+                    system_prompt=system,
+                    history=history,
+                    tools=skill_tools,
+                    skill_snapshot=skill_snapshot,
+                    temperature=temperature,
                 )
-            else:
-                skill_msg = f"[技能 {skill_name} 返回结果]\n{skill_result}\n\n请基于以上信息为用户组织完整的回答，不要添加技能未提供的虚构内容。"
-            history.append({"role": "assistant", "content": response})
-            history.append({"role": "user", "content": skill_msg})
-
+            except Exception as e:
+                self._log(f"Skill tool loop failed, falling back to plain chat: {e}")
+                response = await self._llm.chat(
+                    user_message=prompt,
+                    system_prompt=system,
+                    history=history,
+                    temperature=temperature,
+                    agent_id=self.agent_id,
+                )
+        else:
             response = await self._llm.chat(
-                user_message=skill_msg,
+                user_message=prompt,
                 system_prompt=system,
-                history=history[:-1],  # history already includes prior turns
+                history=history,
                 temperature=temperature,
                 agent_id=self.agent_id,
             )
 
-        self._memory_store.save_message(self.agent_id, "assistant", response, task_id)
+        self._memory_store.save_message(self.agent_id, "assistant", response,
+                                        task_id=task_id, session_id=session_id)
         return response
+
+    async def think_stream(self, prompt: str, task_id: str | None = None,
+                           session_id: str | None = None, temperature: float = 0.7):
+        """Stream LLM response token by token, saving history to DB."""
+        if session_id and self._compressor:
+            await self._compressor.compress_if_needed(
+                self.agent_id, session_id, self._memory_store, self._llm
+            )
+        needs_fresh_web = self._needs_fresh_web_search(prompt)
+        history = []
+        if not needs_fresh_web:
+            if session_id:
+                history = self._memory_store.get_conversation(
+                    self.agent_id, session_id=session_id, limit=20)
+            elif task_id:
+                history = self._memory_store.get_conversation(
+                    self.agent_id, task_id=task_id, limit=10)
+
+        now = datetime.now()
+        system = self.SYSTEM_PROMPT + f"\n\n当前时间: {now.strftime('%Y-%m-%d %H:%M')}（{['星期一','星期二','星期三','星期四','星期五','星期六','星期日'][now.weekday()]}）"
+        system += """
+
+回复通用规则（所有Agent必须遵守）:
+- 直接回答用户的问题，不要过度包装成"报告"或"研判"
+- 回复的详细程度必须匹配用户需求：用户要列表就给列表，要分析就写分析，问简单问题就简短回答
+- 不要主动添加用户没有要求的内容，如"下一步建议"、"替代方案"、"可执行建议"、"附录"等
+- 不要使用过多的表格、emoji装饰、分隔线，保持干净简洁
+- 严禁编造数据、新闻或事实。没有真实数据就如实说明"""
+        memory_context = await self._fetch_relevant_memory(prompt)
+        if memory_context:
+            system += "\n\n" + memory_context
+
+        skill_snapshot = None
+        skill_tools = []
+        skill_prompt = ""
+        if self._skill_manager:
+            skill_snapshot = self._skill_manager.get_snapshot(
+                agent_id=self.agent_id,
+                session_id=session_id or task_id,
+            )
+            skill_prompt = self._skill_manager.prompt_block(skill_snapshot)
+            skill_tools = self._skill_manager.tools_schema(skill_snapshot)
+            fresh_result = await self._fresh_web_search_context(prompt, skill_snapshot)
+            if fresh_result:
+                system += "\n\n" + fresh_result
+
+        self._memory_store.save_message(self.agent_id, "user", prompt,
+                                        task_id=task_id, session_id=session_id)
+        full_response = ""
+        use_tool_flow = bool(skill_tools) and self._should_use_tool_calls(prompt, skill_snapshot)
+        if use_tool_flow:
+            system_with_tools = system
+            if skill_prompt:
+                system_with_tools += "\n\n" + skill_prompt
+            try:
+                full_response = await self._chat_with_skill_tools(
+                    user_message=prompt,
+                    system_prompt=system_with_tools,
+                    history=history,
+                    tools=skill_tools,
+                    skill_snapshot=skill_snapshot,
+                    temperature=temperature,
+                )
+                for i in range(0, len(full_response), 16):
+                    yield full_response[i:i + 16]
+            except Exception as e:
+                self._log(f"Skill tool loop failed in stream, falling back to plain stream: {e}")
+                async for token in self._llm.chat_stream(
+                    user_message=prompt,
+                    system_prompt=system,
+                    history=history,
+                    temperature=temperature,
+                    agent_id=self.agent_id,
+                ):
+                    full_response += token
+                    yield token
+        else:
+            async for token in self._llm.chat_stream(
+                user_message=prompt,
+                system_prompt=system,
+                history=history,
+                temperature=temperature,
+                agent_id=self.agent_id,
+            ):
+                full_response += token
+                yield token
+
+        self._memory_store.save_message(self.agent_id, "assistant", full_response,
+                                        task_id=task_id, session_id=session_id)
+
+    async def _chat_with_skill_tools(
+        self,
+        user_message: str,
+        system_prompt: str,
+        history: list[dict],
+        tools: list[dict],
+        skill_snapshot,
+        temperature: float,
+    ) -> str:
+        messages = self._llm.build_messages(user_message, system_prompt, history)
+        response = ""
+
+        for _ in range(self.MAX_SKILL_TOOL_ROUNDS):
+            assistant_msg = await self._llm.chat_with_tools(
+                messages=messages,
+                tools=tools,
+                temperature=temperature,
+                agent_id=self.agent_id,
+            )
+            tool_calls = assistant_msg.get("tool_calls") or []
+            if not tool_calls:
+                response = assistant_msg.get("content") or ""
+                break
+
+            synthetic_tool_calls = bool(assistant_msg.get("_qiyeos_synthetic_tool_calls"))
+            if synthetic_tool_calls:
+                messages.append({
+                    "role": "assistant",
+                    "content": assistant_msg.get("_qiyeos_original_content") or "",
+                })
+                synthetic_results = []
+            else:
+                messages.append(assistant_msg)
+
+            for call in tool_calls:
+                function = call.get("function") or {}
+                tool_name = function.get("name", "")
+                raw_args = function.get("arguments") or "{}"
+                try:
+                    args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                except json.JSONDecodeError:
+                    args = {}
+
+                if (
+                    tool_name
+                    and tool_name not in {
+                        self._skill_manager.READ_TOOL,
+                        self._skill_manager.LIST_TOOL,
+                        self._skill_manager.SHELL_TOOL,
+                    }
+                    and skill_snapshot
+                    and skill_snapshot.get(tool_name)
+                ):
+                    args = {"name": tool_name}
+                    tool_name = self._skill_manager.READ_TOOL
+
+                result = await self._skill_manager.run_tool(skill_snapshot, tool_name, args)
+                self._log(f"Skill tool: {tool_name}({args})")
+                if synthetic_tool_calls:
+                    synthetic_results.append(
+                        f"Tool `{tool_name}` arguments:\n"
+                        f"{json.dumps(args, ensure_ascii=False)}\n\n"
+                        f"Tool result:\n{result}"
+                    )
+                else:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call.get("id", ""),
+                        "content": result,
+                    })
+
+            if synthetic_tool_calls:
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "以下是刚才工具调用的执行结果。请基于这些结果继续完成用户请求；"
+                        "如果信息还不够，可以继续调用可用工具。\n\n"
+                        + "\n\n---\n\n".join(synthetic_results)
+                    ),
+                })
+        else:
+            messages.append({
+                "role": "user",
+                "content": "请基于已经读取到的技能说明和上下文，直接回答用户，不要继续调用工具。",
+            })
+            assistant_msg = await self._llm.chat_with_tools(
+                messages=messages,
+                tools=[],
+                temperature=temperature,
+                agent_id=self.agent_id,
+            )
+            response = assistant_msg.get("content") or ""
+
+        return response
+
+    def _needs_fresh_web_search(self, prompt: str) -> bool:
+        text = (prompt or "").strip().lower()
+        if not text:
+            return False
+        if any(term in text for term in self.FRESH_WEB_EXCLUDE_TERMS):
+            return False
+        return any(term in text for term in self.FRESH_WEB_SEARCH_TERMS)
+
+    def _should_use_tool_calls(self, prompt: str, skill_snapshot) -> bool:
+        if not self._skill_manager or not skill_snapshot:
+            return False
+        text = (prompt or "").strip().lower()
+        if not text:
+            return False
+
+        for skill in skill_snapshot.skills:
+            name = str(getattr(skill, "name", "")).strip().lower()
+            if name and name in text:
+                return True
+
+        if skill_snapshot.get("weather"):
+            weather_terms = ("天气", "气温", "温度", "预报", "weather", "forecast")
+            if any(term in text for term in weather_terms):
+                return True
+
+        if skill_snapshot.get("websearch"):
+            web_terms = ("搜索", "查找", "检索", "websearch", "search", "联网", "新闻", "最新")
+            if any(term in text for term in web_terms):
+                return True
+
+        return False
+
+    async def _fresh_web_search_context(self, prompt: str, skill_snapshot) -> str:
+        if not self._skill_manager or not self._needs_fresh_web_search(prompt):
+            return ""
+        if not skill_snapshot or not skill_snapshot.get("websearch"):
+            return ""
+
+        command = f"/usr/local/bin/websearch --news {shlex.quote(prompt)}"
+        result = await self._skill_manager.run_tool(
+            skill_snapshot,
+            self._skill_manager.SHELL_TOOL,
+            {
+                "skill": "websearch",
+                "command": command,
+                "timeout_seconds": 25,
+            },
+        )
+        self._log(f"Fresh websearch prefetch: {command}")
+        formatted_result = self._format_fresh_web_search_result(result)
+        return (
+            "=== Fresh Web Search Results ===\n"
+            "The current user request is freshness-sensitive, so QiyeOS already "
+            "ran the websearch skill before answering. Use these results as the "
+            "primary source. Ignore stale prior-session search conclusions if they conflict. "
+            "Do not claim an item happened today unless the result itself provides that date; "
+            "otherwise call it a recent result. Only state facts supported by the numbered "
+            "search results below, and include the source title or URL for each news item.\n\n"
+            f"{formatted_result}\n"
+            "=== End Fresh Web Search Results ==="
+        )
+
+    @staticmethod
+    def _format_fresh_web_search_result(raw_result: str) -> str:
+        marker = "Output:\n"
+        payload = raw_result.split(marker, 1)[1].strip() if marker in raw_result else raw_result.strip()
+        try:
+            data = json.loads(payload)
+        except json.JSONDecodeError:
+            return raw_result
+
+        lines = [
+            f"Query: {data.get('query', '')}",
+            f"Mode: {data.get('mode', '')}",
+            f"Engines: {data.get('engines', '')}",
+            f"Result count: {data.get('number_of_results', 0)}",
+        ]
+        attempts = data.get("attempts") or []
+        if attempts:
+            lines.append(f"Attempts: {json.dumps(attempts, ensure_ascii=False)[:1200]}")
+        results = data.get("results") or []
+        if not results:
+            lines.append("No search results returned.")
+            return "\n".join(lines)
+
+        lines.append("Numbered results:")
+        for index, item in enumerate(results[:10], start=1):
+            title = str(item.get("title") or "").strip()
+            url = str(item.get("url") or "").strip()
+            content = " ".join(str(item.get("content") or "").split())
+            engine = item.get("engine") or ""
+            published = item.get("publishedDate") or "unknown"
+            lines.extend([
+                f"[{index}] {title}",
+                f"URL: {url}",
+                f"Engine: {engine}",
+                f"Published: {published}",
+                f"Snippet: {content[:500]}",
+            ])
+        return "\n".join(lines)
 
     async def _fetch_relevant_memory(self, task: str) -> str:
         """Fetch relevant shared memories using hybrid retrieval (BM25 + embedding)."""

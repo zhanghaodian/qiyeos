@@ -21,8 +21,11 @@ class Config:
     # Embedding
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "text-embedding-v3")
 
-    # Tavily
-    TAVILY_API_KEY: str = os.getenv("TAVILY_API_KEY", "")
+    # Skills
+    SKILLS_EXTRA_DIRS: list[str] = [
+        p.strip() for p in os.getenv("SKILLS_EXTRA_DIRS", "").split(os.pathsep)
+        if p.strip()
+    ]
 
     # Database
     DB_PATH: str = os.getenv("DB_PATH", str(Path(__file__).parent / "qiyeos.db"))

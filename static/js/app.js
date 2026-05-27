@@ -31,10 +31,10 @@ const AGENT_PROFILES = {
     title: 'QiyeOS Master',
     desc: '企业级多Agent系统，支持任务自动分解、团队协作与共享记忆',
     examples: [
-      '分析近7天退款到账延迟的断点环节',
-      '生成本周销售数据报告',
-      '监控品牌在社交平台的舆情',
-      '今天AI领域有什么新闻',
+      '今天杭州天气如何？',
+      '今日 AI 领域最新进展',
+      '帮我写一封商务邮件模板',
+      '给我推荐一个本周值得关注的行业动态',
     ],
   },
   'analyst': {
@@ -106,13 +106,56 @@ function getAgentProfile(agentId, agents) {
 /* ── Global Chat Store (per-agent message history) ── */
 const chatStore = reactive({
   messagesByAgent: {},   // { agentId: [messages] }
+  sessionByAgent: {},    // { agentKey: sessionId }
+  sessionsByAgent: {},   // { agentKey: [sessions] }
   loading: false,
+  sessionsLoading: false,
   selectedAgent: '',
 });
 
+function getAgentKey() {
+  return chatStore.selectedAgent || '__master__';
+}
+
+function getAgentApiId() {
+  return chatStore.selectedAgent || 'master';
+}
+
+/* Get or create session_id for current agent */
+function getSessionId() {
+  const key = getAgentKey();
+  if (!chatStore.sessionByAgent[key]) {
+    chatStore.sessionByAgent[key] = 'sess_' + key + '_' + Date.now();
+  }
+  return chatStore.sessionByAgent[key];
+}
+
+/* Start a new session for current agent */
+async function newSession() {
+  const key = getAgentKey();
+  const agentId = getAgentApiId();
+  try {
+    const res = await fetch('/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent_id: agentId }),
+    });
+    if (res.ok) {
+      const session = await res.json();
+      chatStore.sessionByAgent[key] = session.session_id;
+      chatStore.sessionsByAgent[key] = [session, ...(chatStore.sessionsByAgent[key] || []).filter(s => s.session_id !== session.session_id)];
+    } else {
+      chatStore.sessionByAgent[key] = 'sess_' + key + '_' + Date.now();
+    }
+  } catch (e) {
+    chatStore.sessionByAgent[key] = 'sess_' + key + '_' + Date.now();
+  }
+  chatStore.messagesByAgent[key] = [];
+}
+
 /* Get current agent's messages */
 function getCurrentMessages() {
-  const key = chatStore.selectedAgent || '__master__';
+  const key = getAgentKey();
   if (!chatStore.messagesByAgent[key]) {
     chatStore.messagesByAgent[key] = [];
   }
@@ -145,59 +188,100 @@ const ChatPage = {
             <span class="chat-header-desc">{{ currentProfile.desc }}</span>
           </div>
         </div>
-        <select class="chat-agent-select" v-model="chatStore.selectedAgent">
-          <option value="">Master (自动分发)</option>
-          <option v-for="a in availableAgents" :key="a.agent_id" :value="a.agent_id">
-            {{ a.name }}{{ a.is_custom ? ' *' : '' }}
-          </option>
-        </select>
+        <div class="chat-header-controls">
+          <!-- 历史对话 dropdown -->
+          <div class="history-wrap" ref="historyWrap">
+            <button class="history-btn" @click="showHistory = !showHistory" title="历史对话">
+              📋 历史对话
+              <span v-if="sessions.length" class="history-badge">{{ sessions.length }}</span>
+            </button>
+            <div v-if="showHistory" class="history-dropdown">
+              <div class="history-dropdown-head">
+                <span>历史对话 · {{ sessions.length }} 个</span>
+                <button class="session-icon-btn" @click="loadSessions(false)" title="刷新">↻</button>
+              </div>
+              <div v-if="chatStore.sessionsLoading" class="session-empty">加载中...</div>
+              <div v-else-if="sessions.length === 0" class="session-empty">暂无历史会话</div>
+              <div v-else class="history-list">
+                <button v-for="s in sessions" :key="s.session_id"
+                  :class="['session-item', s.session_id === currentSessionId ? 'active' : '']"
+                  @click="loadSession(s); showHistory = false">
+                  <span class="session-title">{{ s.title || '新会话' }}</span>
+                  <span class="session-meta">{{ formatSessionTime(s.updated_at) }} · {{ s.message_count }} 条</span>
+                  <span class="session-delete" @click.stop="deleteSession(s)" title="删除">×</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <button class="new-session-btn" @click="newSession" title="新建会话">+ 新会话</button>
+          <select class="chat-agent-select" v-model="chatStore.selectedAgent">
+            <option value="">Master (自动分发)</option>
+            <option v-for="a in availableAgents" :key="a.agent_id" :value="a.agent_id">
+              {{ a.name }}{{ a.is_custom ? ' *' : '' }}
+            </option>
+          </select>
+        </div>
       </div>
 
-      <div class="chat-messages" ref="chatBox">
-        <!-- Welcome -->
-        <div v-if="messages.length === 0 && !chatStore.loading" class="chat-welcome">
-          <div class="logo-big">{{ currentProfile.icon }}</div>
-          <h2>{{ currentProfile.title }}</h2>
-          <p>{{ currentProfile.desc }}</p>
-          <div class="quick-actions">
-            <button class="quick-btn" v-for="ex in currentProfile.examples" @click="sendQuick(ex)">{{ ex }}</button>
-          </div>
-        </div>
-
-        <!-- Messages -->
-        <template v-for="(msg, i) in messages" :key="i">
-          <div :class="['msg-group', msg.role]">
-            <div class="msg-bubble">
-              <div v-if="msg.role === 'assistant'" class="md-render" v-html="renderMd(msg.content)"></div>
-              <template v-else>{{ msg.content }}</template>
+      <div class="chat-body">
+        <div class="chat-main">
+          <div class="chat-messages" ref="chatBox">
+            <!-- Welcome -->
+            <div v-if="messages.length === 0 && !chatStore.loading" class="chat-welcome">
+              <div class="logo-big">{{ currentProfile.icon }}</div>
+              <h2>{{ currentProfile.title }}</h2>
+              <p>{{ currentProfile.desc }}</p>
+              <div class="quick-actions">
+                <button class="quick-btn" v-for="ex in currentProfile.examples" @click="sendQuick(ex)">{{ ex }}</button>
+              </div>
             </div>
-            <!-- Agent detail panels -->
-            <template v-if="msg.details && msg.details.length">
-              <div class="agent-detail" v-for="(d, j) in msg.details" :key="j">
-                <div class="agent-detail-header" @click="d._open = !d._open">
-                  <span>📋</span> {{ d.agent }}
-                  <span style="margin-left:auto;font-size:10px;color:var(--text-muted)">{{ d._open ? '▲' : '▼' }}</span>
+
+            <!-- Messages -->
+            <template v-for="(msg, i) in messages" :key="i">
+              <!-- Skip empty streaming placeholder (no content yet) — shown by animated bubble below -->
+              <div v-if="msg.content || !msg.streaming" :class="['msg-group', msg.role]">
+                <div class="msg-bubble">
+                  <template v-if="msg.role === 'assistant'">
+                    <div class="md-render" v-html="renderMd(msg.content)"></div>
+                    <span v-if="msg.streaming" class="stream-cursor"></span>
+                  </template>
+                  <template v-else>{{ msg.content }}</template>
                 </div>
-                <div v-show="d._open" class="agent-detail-body">
-                  <div class="md-render" v-html="renderMd(d.content)"></div>
-                </div>
+                <!-- Agent detail panels -->
+                <template v-if="msg.details && msg.details.length">
+                  <div class="agent-detail" v-for="(d, j) in msg.details" :key="j">
+                    <div class="agent-detail-header" @click="d._open = !d._open">
+                      <span>📋</span> {{ d.agent }}
+                      <span style="margin-left:auto;font-size:10px;color:var(--text-muted)">{{ d._open ? '▲' : '▼' }}</span>
+                    </div>
+                    <div v-show="d._open" class="agent-detail-body">
+                      <div class="md-render" v-html="renderMd(d.content)"></div>
+                    </div>
+                  </div>
+                </template>
+                <div class="msg-meta" v-if="msg.meta">{{ msg.meta }}</div>
               </div>
             </template>
-            <div class="msg-meta" v-if="msg.meta">{{ msg.meta }}</div>
+
+            <!-- Animated waiting bubble (no content yet) -->
+            <div v-if="chatStore.loading && streamingMsg && !streamingMsg.content"
+                 class="msg-group assistant">
+              <div class="msg-bubble typing-bubble">
+                <div class="typing-dots">
+                  <span></span><span></span><span></span>
+                </div>
+                <span v-if="streamingMsg.status" class="typing-status">{{ streamingMsg.status }}</span>
+              </div>
+            </div>
           </div>
-        </template>
 
-        <!-- Loading -->
-        <div v-if="chatStore.loading" class="msg-group assistant">
-          <div class="loading-dots"><span></span><span></span><span></span></div>
-        </div>
-      </div>
-
-      <div class="chat-input-area">
-        <div class="chat-input-row">
-          <textarea class="chat-input" v-model="input" placeholder="输入消息... (Ctrl+Enter 发送)" rows="1"
-            @keydown.ctrl.enter.prevent="send" @input="autoGrow" ref="inputEl"></textarea>
-          <button class="send-btn" @click="send" :disabled="chatStore.loading || !input.trim()" title="Ctrl+Enter">发送 ⏎</button>
+          <div class="chat-input-area">
+            <div class="chat-input-row">
+              <textarea class="chat-input" v-model="input" placeholder="输入消息... (Ctrl+Enter 发送)" rows="1"
+                @keydown.ctrl.enter.prevent="send" @input="autoGrow" ref="inputEl"></textarea>
+              <button class="send-btn" @click="send" :disabled="chatStore.loading || !input.trim()" title="Ctrl+Enter">发送 ⏎</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -206,6 +290,8 @@ const ChatPage = {
     const input = ref('');
     const chatBox = ref(null);
     const inputEl = ref(null);
+    const historyWrap = ref(null);
+    const showHistory = ref(false);
 
     const availableAgents = computed(() => {
       return agentListStore.agents.filter(a => a.agent_id !== 'master-001');
@@ -216,6 +302,13 @@ const ChatPage = {
     });
 
     const messages = computed(() => getCurrentMessages());
+    const sessions = computed(() => chatStore.sessionsByAgent[getAgentKey()] || []);
+    const currentSessionId = computed(() => chatStore.sessionByAgent[getAgentKey()] || '');
+    const streamingMsg = computed(() => {
+      const msgs = getCurrentMessages();
+      const last = msgs[msgs.length - 1];
+      return (last && last.streaming) ? last : null;
+    });
 
     function scrollBottom() {
       nextTick(() => { if (chatBox.value) chatBox.value.scrollTop = chatBox.value.scrollHeight; });
@@ -223,18 +316,102 @@ const ChatPage = {
 
     // Scroll to bottom when agent changes
     watch(() => chatStore.selectedAgent, () => {
+      loadSessions(true);
       nextTick(scrollBottom);
     });
 
     onMounted(() => {
       scrollBottom();
       if (!agentListStore.loaded) refreshAgentList();
+      loadSessions(true);
+      document.addEventListener('click', (e) => {
+        if (historyWrap.value && !historyWrap.value.contains(e.target)) {
+          showHistory.value = false;
+        }
+      });
     });
 
     function autoGrow(e) {
       const el = e.target;
       el.style.height = 'auto';
       el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+    }
+
+    async function loadSessions(selectLatest = false) {
+      const key = getAgentKey();
+      const agentId = getAgentApiId();
+      chatStore.sessionsLoading = true;
+      try {
+        const data = await fetch(`/api/sessions?agent_id=${encodeURIComponent(agentId)}`).then(r => r.json());
+        chatStore.sessionsByAgent[key] = Array.isArray(data) ? data : [];
+        if (selectLatest && !chatStore.sessionByAgent[key] && chatStore.sessionsByAgent[key].length) {
+          await loadSession(chatStore.sessionsByAgent[key][0]);
+        }
+      } catch (e) {
+        chatStore.sessionsByAgent[key] = chatStore.sessionsByAgent[key] || [];
+      } finally {
+        chatStore.sessionsLoading = false;
+      }
+    }
+
+    async function loadSession(session) {
+      const key = getAgentKey();
+      const agentId = getAgentApiId();
+      chatStore.sessionByAgent[key] = session.session_id;
+      chatStore.loading = true;
+      try {
+        const data = await fetch(
+          `/api/sessions/${encodeURIComponent(agentId)}/${encodeURIComponent(session.session_id)}`
+        ).then(r => r.json());
+        chatStore.messagesByAgent[key] = (data.messages || []).map(m => ({
+          role: m.role,
+          content: m.content,
+        }));
+      } catch (e) {
+        chatStore.messagesByAgent[key] = [{
+          role: 'assistant',
+          content: '加载会话失败: ' + e.message,
+        }];
+      } finally {
+        chatStore.loading = false;
+        scrollBottom();
+      }
+    }
+
+    async function startNewSession() {
+      await newSession();
+      scrollBottom();
+      nextTick(() => { if (inputEl.value) inputEl.value.focus(); });
+    }
+
+    async function deleteSession(session) {
+      if (!confirm('删除这个会话？')) return;
+      const key = getAgentKey();
+      const agentId = getAgentApiId();
+      try {
+        const res = await fetch(
+          `/api/sessions/${encodeURIComponent(agentId)}/${encodeURIComponent(session.session_id)}`,
+          { method: 'DELETE' }
+        );
+        if (!res.ok) return;
+        chatStore.sessionsByAgent[key] = (chatStore.sessionsByAgent[key] || [])
+          .filter(s => s.session_id !== session.session_id);
+        if (chatStore.sessionByAgent[key] === session.session_id) {
+          delete chatStore.sessionByAgent[key];
+          chatStore.messagesByAgent[key] = [];
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    function formatSessionTime(ts) {
+      if (!ts) return '';
+      const date = new Date(ts * 1000);
+      const now = new Date();
+      const sameDay = date.toDateString() === now.toDateString();
+      const hh = String(date.getHours()).padStart(2, '0');
+      const mm = String(date.getMinutes()).padStart(2, '0');
+      if (sameDay) return `${hh}:${mm}`;
+      return `${date.getMonth() + 1}/${date.getDate()} ${hh}:${mm}`;
     }
 
     async function send() {
@@ -248,34 +425,68 @@ const ChatPage = {
       chatStore.loading = true;
       scrollBottom();
 
+      // Push placeholder, then get the reactive proxy Vue wraps it in
+      msgs.push({ role: 'assistant', content: '', status: '正在思考...', details: [], meta: '', streaming: true });
+      const bot = msgs[msgs.length - 1]; // reactive proxy — mutations here trigger Vue updates
+
       try {
-        const res = await fetch('/api/chat', {
+        const res = await fetch('/api/chat/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: msg, agent: chatStore.selectedAgent || null }),
+          body: JSON.stringify({ message: msg, agent: chatStore.selectedAgent || null, session_id: getSessionId() }),
         });
 
         if (!res.ok) {
-          const err = await res.json();
-          msgs.push({ role: 'assistant', content: 'Error: ' + (err.detail?.error || err.detail || res.statusText) });
-        } else {
-          const data = await res.json();
-          const meta_parts = [`${data.elapsed}s`];
-          if (data.subtasks > 0) meta_parts.push(`${data.subtasks} 子任务`);
-          if (data.agents_used?.length) meta_parts.push(data.agents_used.join(', '));
+          const err = await res.json().catch(() => ({}));
+          bot.content = 'Error: ' + (err.detail?.error || err.detail || res.statusText);
+          bot.streaming = false;
+          return;
+        }
 
-          const details = (data.details || []).map(d => ({ ...d, _open: false }));
-          msgs.push({
-            role: 'assistant',
-            content: data.reply,
-            details,
-            meta: meta_parts.join(' · '),
-          });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buffer.indexOf('\n\n')) !== -1) {
+            const line = buffer.slice(0, idx);
+            buffer = buffer.slice(idx + 2);
+            if (!line.startsWith('data: ')) continue;
+            const raw = line.slice(6).trim();
+            if (raw === '[DONE]') break;
+            try {
+              const ev = JSON.parse(raw);
+              if (ev.type === 'token') {
+                bot.status = '';
+                bot.content += ev.content;
+              } else if (ev.type === 'status') {
+                if (!bot.content) bot.status = ev.content;
+              } else if (ev.type === 'detail') {
+                bot.details.push({ agent: ev.agent, content: ev.content, _open: false });
+              } else if (ev.type === 'meta') {
+                if (ev.session_id) chatStore.sessionByAgent[getAgentKey()] = ev.session_id;
+                const parts = [`${ev.elapsed}s`];
+                if (ev.subtasks > 0) parts.push(`${ev.subtasks} 子任务`);
+                if (ev.agents_used?.length) parts.push(ev.agents_used.join(', '));
+                bot.meta = parts.join(' · ');
+              } else if (ev.type === 'error') {
+                bot.content = bot.content || ('Error: ' + ev.content);
+              }
+            } catch (_) {}
+            scrollBottom();
+          }
         }
       } catch (e) {
-        msgs.push({ role: 'assistant', content: 'Network error: ' + e.message });
+        bot.content = bot.content || ('Network error: ' + e.message);
       } finally {
+        bot.streaming = false;
+        bot.status = '';
         chatStore.loading = false;
+        loadSessions(false);
         scrollBottom();
         nextTick(() => { if (inputEl.value) inputEl.value.focus(); });
       }
@@ -286,7 +497,12 @@ const ChatPage = {
       send();
     }
 
-    return { chatStore, input, chatBox, inputEl, availableAgents, currentProfile, messages, send, sendQuick, autoGrow, renderMd };
+    return {
+      chatStore, input, chatBox, inputEl, historyWrap, showHistory,
+      availableAgents, currentProfile, messages, sessions, currentSessionId, streamingMsg,
+      send, sendQuick, autoGrow, renderMd,
+      newSession: startNewSession, loadSessions, loadSession, deleteSession, formatSessionTime,
+    };
   },
 };
 
@@ -1262,6 +1478,24 @@ const app = createApp({
       <main class="main-content">
         <router-view></router-view>
       </main>
+      <nav class="mobile-nav">
+        <router-link to="/" class="mobile-nav-item" active-class="active" exact>
+          <span class="mobile-nav-icon">💬</span>
+          <span class="mobile-nav-label">Chat</span>
+        </router-link>
+        <router-link to="/agents" class="mobile-nav-item" active-class="active">
+          <span class="mobile-nav-icon">🤖</span>
+          <span class="mobile-nav-label">Agents</span>
+        </router-link>
+        <router-link to="/knowledge" class="mobile-nav-item" active-class="active">
+          <span class="mobile-nav-icon">📚</span>
+          <span class="mobile-nav-label">知识库</span>
+        </router-link>
+        <router-link to="/dashboard" class="mobile-nav-item" active-class="active">
+          <span class="mobile-nav-icon">📊</span>
+          <span class="mobile-nav-label">Dashboard</span>
+        </router-link>
+      </nav>
     </div>
   `,
   setup() {
